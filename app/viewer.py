@@ -1,0 +1,331 @@
+"""界面进程：从标准输入收旁路抄来的内容，解析成画面数据，给浏览器看。
+
+和转发不在一个进程，这里出任何错都碰不到游戏连接。只用 Python 标准库（最低 3.6）。
+只看不操作：网页发来的东西除了“要不要看原文”以外一律不理，也没有任何通往游戏的路。
+"""
+import asyncio, base64, codecs, collections, copy, hashlib, hmac, importlib.util, json, os, re, resource, socket, struct, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from world import World      # world、parser 两份解析代码
+
+
+def plain(s): return IPV4.sub('（地址已隐藏）', PROMPT.sub('', ANSI.sub('', s)))[:400]      # 原文页的一行
+
+
+def load(name, file):
+    """旧版 Python 自带一个也叫 parser 的模块，按文件名装才不会拿错。"""
+    s = importlib.util.spec_from_file_location(name, os.path.join(HERE, file)); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
+
+
+_p = load('game_parser', 'parser.py'); ANSI, IPV4, Parser = _p.ANSI, _p.IPV4, _p.Parser
+
+FRAME = struct.Struct('>IcI')
+PROMPT = re.compile(r'^(?:> ?)+')
+NAME = re.compile(r'姓\s*名：')
+KEEP_EVENTS, KEEP_CHARS = 5000, 20
+TYPES = {'.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8'}
+dumps = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
+
+
+class Char:
+    """一个角色：一份解析状态，和正在看它的网页。"""
+
+    def __init__(self, id):
+        self.id, self.p, self.raw, self.seen, self.live = id, Parser(World(None)), collections.deque(maxlen=300), time.time(), False
+        self.watch, self.seq = set(), 0
+
+    @property
+    def name(self): return self.p.s['hero']['name']
+
+    def envelope(self, t, d): self.seq += 1; return dumps({'v': 1, 'seq': self.seq, 'ts': round(time.time(), 3), 'char': self.id, 'type': t, 'data': d})
+
+    def snapshot(self):
+        s = dict(self.p.snapshot()); s['hero'] = dict(s['hero'], id=self.id); s.update(linked=True, serverTime=time.time(), build=BUILD); return s
+
+    def push(self, t, d, raw=False):
+        if self.watch:
+            m = self.envelope(t, d)
+            for w in list(self.watch): (not raw or w.raw) and w.put(m)
+
+    def feed(self, e):
+        """一条事件。解析器认不出或出错都只丢这一条。"""
+        try: out = self.p.feed(e)
+        except Exception: STAT['errors'] += 1; return
+        for t, d in out: self.push(t, d)
+
+    def online(self, on):
+        self.live, self.seen = on, time.time()
+        self.feed({'t': 'status', 'ts': time.time(), 'conn': 'online' if on else 'offline', 'mode': 'observe'})
+
+    def brief(self):
+        h, r = self.p.s['hero'], self.p.s['room'] or {}
+        return {'id': self.id, 'name': h['name'], 'title': h['title'], 'state': 'online' if self.live else 'offline', 'mode': 'observe', 'detail': '', 'room': r.get('name'), 'linked': True}
+
+
+class Conn:
+    """一个游戏连接：拼行、解码，登录成功后认领一个角色。"""
+
+    def __init__(self, sid, hub):
+        self.sid, self.hub, self.char, self.old, self.events = sid, hub, None, None, []
+        self.dec, self.tail, self.head, self.skip, self.timer = codecs.getincrementaldecoder('gb18030')('replace'), '', '', False, None
+
+    def login(self):
+        if self.char: return
+        self.char, self.old = self.hub.claim()
+        self.char.online(True)
+
+    def game(self, data):
+        c = self.char
+        if not c: return
+        if self.timer: self.timer.cancel(); self.timer = None
+        text = self.tail + self.dec.decode(data).replace('\r', '').replace('\0', ''); rows = text.split('\n'); self.tail = rows.pop()
+        if self.skip and rows: rows.pop(0); self.skip = False       # 丢过一段以后，第一行多半是半截的
+        for r in rows: self.line(r)
+        if len(self.tail) > 65536: self.line(self.tail); self.tail = ''
+        if self.tail and not self.skip: self.timer = asyncio.get_event_loop().call_later(.08 if PROMPT.match(ANSI.sub('', self.tail)) else .6, self.part)
+
+    def part(self):
+        self.timer = None; t, self.tail = self.tail, ''; self.head = (self.head + t)[-4096:]; self.event({'t': 'line', 'ts': time.time(), 's': t[:4096], 'part': True})
+
+    def line(self, s):
+        whole, self.head = self.head + s, ''
+        self.event({'t': 'line', 'ts': time.time(), 's': s[:4096]})
+        r = {'s': plain(whole), 'by': 'game'}; c = self.char
+        if r['s'].strip(): c.raw.append(r); c.push('raw', r, True)
+
+    def event(self, e):
+        if self.events is not None:
+            self.events.append(e)
+            if len(self.events) > KEEP_EVENTS: self.events = None        # 太久没认出名字，以后认出来也不倒回去补了
+        was = self.char.name; self.char.feed(e); now = self.char.name
+        if now and now != was: self.hub.named(self, was, e)
+        if now and NAME.search(e.get('s') or ''): self.events = self.old = None       # 亲眼看到名字才算认准；接回来的旧名字不算
+
+    def gap(self): self.dec.reset(); self.tail = self.head = ''; self.skip = True
+
+    def close(self):
+        if self.timer: self.timer.cancel()
+        if self.char and self.hub.owner.get(self.char.id) is self: self.char.online(False)
+
+
+class Hub:
+    def __init__(self): self.conns, self.chars, self.owner, self.n = {}, collections.OrderedDict(), {}, 0
+
+    def new(self): self.n += 1; c = self.chars['c%d' % self.n] = Char('c%d' % self.n); return c
+
+    def claim(self):
+        """刚登录还不知道是谁：只有一个断开的角色时，先当成它回来了（留底，名字不对再还原）；否则另开一个。"""
+        off = [c for c in self.chars.values() if not c.live]
+        if len(off) != 1: return self.new(), None
+        c = off[0]; return c, (copy.deepcopy(c.p.s), list(c.raw))
+
+    def named(self, conn, was, e):
+        """读到名字了。和原来认的不是同一个人就拆开；别处已有同名的就并过去。"""
+        me, name = conn.char, conn.char.name; same = next((c for c in self.chars.values() if c is not me and c.name == name), None)
+        if was is None and not same: return
+        ev = conn.events or [e]
+        if was is not None:                         # 认错了：旧角色还原，这次连接的内容搬走
+            if same is None and conn.old is None: return     # 不是刚登录，那就是改了名字
+            to = same or self.new()
+            if conn.old: self.restore(me, *conn.old)
+        else:
+            to = same; self.owner.pop(me.id, None); self.chars.pop(me.id, None)
+        conn.char = to; self.own(); to.online(True)
+        for e in ev:
+            to.feed(e)
+            if e['t'] == 'line' and not e.get('part'):
+                s = plain(e['s'])
+                if s.strip(): to.raw.append({'s': s, 'by': 'game'})
+        if was is not None: me.online(False)
+        for w in list(me.watch): w.bye(4001, to.id)
+
+    def restore(self, c, s, raw): c.p.reset(); c.p.s = s; c.raw = collections.deque(raw, maxlen=300)
+
+    def own(self): self.owner = {k.char.id: k for k in self.conns.values() if k.char}
+
+    def frame(self, sid, kind, data):
+        k = self.conns.get(sid)
+        if kind == b'O': k or self.conns.update({sid: Conn(sid, self)}); return
+        if not k: return
+        if kind == b'L': k.login(); self.own()
+        elif kind == b'G': k.game(data)
+        elif kind == b'C' and k.char: k.event({'t': 'sent', 'ts': time.time(), 'cmd': data.decode('ascii', 'replace'), 'by': 'me'})
+        elif kind == b'P': k.gap()
+        elif kind == b'X': k.close(); self.conns.pop(sid, None); self.own()
+
+    def tick(self):
+        now = time.time()
+        for c in list(self.chars.values()):
+            if c.live:
+                try: out = c.p.tick()
+                except Exception: STAT['errors'] += 1; continue
+                for t, d in out: c.push(t, d)
+            elif not c.watch and now - c.seen > 600 and not c.name: self.chars.pop(c.id, None)
+        for c in [c for c in self.chars.values() if not c.live and not c.watch][:max(0, len(self.chars) - KEEP_CHARS)]: self.chars.pop(c.id, None)
+
+    def current(self): return max(self.chars.values(), key=lambda c: (c.live, c.seen)).id if self.chars else None
+
+
+# ---- 网页服务 ----
+class Socket:
+    """一个看画面的网页（WebSocket）。跟不上就清掉积压，补一份完整快照。"""
+
+    def __init__(self, reader, writer, char): self.r, self.w, self.char, self.raw, self.q, self.wake, self.end = reader, writer, char, False, collections.deque(), asyncio.Event(), None
+
+    def put(self, m):
+        if len(self.q) > 400: self.q.clear(); m = self.char.envelope('snapshot', self.char.snapshot())
+        self.q.append(m); self.wake.set()
+
+    def bye(self, code, why=''): self.end = struct.pack('>H', code) + why.encode(); self.wake.set()
+
+    @staticmethod
+    def pack(op, d):
+        n = len(d); return bytes((0x80 | op,)) + (bytes((n,)) if n < 126 else b'\x7e' + struct.pack('>H', n) if n < 65536 else b'\x7f' + struct.pack('>Q', n)) + d
+
+    async def drain(self): await asyncio.wait_for(self.w.drain(), 30)
+
+    async def send(self):
+        beat = time.monotonic()
+        while True:
+            try: await asyncio.wait_for(self.wake.wait(), 25)
+            except asyncio.TimeoutError: pass
+            self.wake.clear()
+            while self.q: self.w.write(self.pack(1, self.q.popleft().encode())); await self.drain()
+            if self.end is not None: self.w.write(self.pack(8, self.end)); await self.drain(); return
+            if time.monotonic() - beat > 20: beat = time.monotonic(); self.w.write(self.pack(9, b'')); await self.drain()
+
+    async def recv(self):
+        while True:
+            a, b = await asyncio.wait_for(self.r.readexactly(2), 90); n = b & 127
+            if n == 126: n = struct.unpack('>H', await self.r.readexactly(2))[0]
+            if not b & 128 or n > 4096: return
+            k = await self.r.readexactly(4); d = bytes(x ^ k[i & 3] for i, x in enumerate(await self.r.readexactly(n))); op = a & 15
+            if op == 8: return
+            if op == 9: self.w.write(self.pack(10, d))
+            if op != 1: continue
+            try: m = json.loads(d.decode())
+            except ValueError: continue
+            if isinstance(m, dict) and m.get('type') == 'raw':
+                self.raw = bool(m.get('on'))
+                if self.raw: self.put(self.char.envelope('raw.history', list(self.char.raw)))
+
+    async def run(self):
+        self.char.watch.add(self); self.put(self.char.envelope('snapshot', self.char.snapshot())); jobs = [asyncio.ensure_future(f()) for f in (self.send, self.recv)]
+        try: await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            self.char.watch.discard(self)
+            for j in jobs: j.cancel()
+            await asyncio.gather(*jobs, return_exceptions=True)
+
+
+LOGIN = '''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>飘渺侠客行</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#12101f;color:#f4e9d2;font:18px/1.6 sans-serif}form{width:min(320px,86vw)}input,button{box-sizing:border-box;width:100%%;min-height:48px;margin-top:10px;font-size:18px;border:2px solid #6b5a86;background:#241f38;color:#f4e9d2;padding:0 12px}button{background:#a8322a;border-color:#a8322a}p{color:#ff9d86;min-height:1.6em}</style>
+<form method="post" action="/login"><label for="c">访问码</label><input id="c" name="code" autocomplete="off" autocapitalize="characters" autofocus><button>打开画面</button><p role="alert">%s</p></form></html>'''
+
+
+class Web:
+    def __init__(self, hub, conf):
+        self.hub, self.code, self.fails, self.files, self.open = hub, conf.get('code'), collections.deque(), {}, 0
+        self.key = self.code and hmac.new(self.code.encode(), b'pmxkx-view', hashlib.sha256).hexdigest()
+        root = os.path.join(os.path.dirname(HERE), 'web')
+        for at, _, fs in os.walk(root):           # 启动时全读进来；不在表里的路径一律没有
+            for f in fs:
+                t = TYPES.get(os.path.splitext(f)[1])
+                if t:
+                    with open(os.path.join(at, f), 'rb') as h: d = h.read()
+                    self.files['/' + os.path.relpath(os.path.join(at, f), root).replace(os.sep, '/')] = (t, d, '"%s"' % hashlib.md5(d).hexdigest())
+        self.files['/'] = self.files['/index.html']
+
+    def head(self, status, h, n, host):
+        base = {'Content-Length': str(n), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-cache',
+                'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://%s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" % host}
+        base.update(h); return ('HTTP/1.1 %s\r\n' % status + ''.join('%s: %s\r\n' % x for x in base.items()) + '\r\n').encode()
+
+    def try_code(self, code):
+        """→ None 对；否则是给人看的原因。猜错太多次就先停一分钟。"""
+        now = time.monotonic()
+        while self.fails and now - self.fails[0] > 60: self.fails.popleft()
+        if len(self.fails) >= 10: return '试错太多次，一分钟后再来。'
+        if hmac.compare_digest(re.sub(r'[\s-]', '', code).upper().encode(), self.code.encode()): return None
+        self.fails.append(now); return '访问码不对。'
+
+    async def client(self, r, w):
+        self.open += 1
+        try:
+            if self.open <= 200:
+                s = w.get_extra_info('socket')
+                if s is not None:
+                    try: s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    except OSError: pass
+                while await self.one(r, w): pass
+        except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ValueError, UnicodeError): pass
+        finally: self.open -= 1; w.close()
+
+    async def one(self, r, w):
+        raw = await asyncio.wait_for(r.readuntil(b'\r\n\r\n'), 30); rows = raw.decode('latin-1').split('\r\n'); method, target, _ = rows[0].split(' ', 2)
+        h = {k.strip().lower(): v.strip() for k, v in (x.split(':', 1) for x in rows[1:] if ':' in x)}; n = int(h.get('content-length') or 0); host = h.get('host', '')
+        if n > 4096 or n < 0 or 'transfer-encoding' in h: return False
+        body = await asyncio.wait_for(r.readexactly(n), 10) if n else b''; path, _, query = target.partition('?')
+        async def reply(status, data=b'', **more):
+            x = {k.replace('_', '-'): v for k, v in more.items()}; data = data.encode() if isinstance(data, str) else data
+            w.write(self.head(status, x, len(data), host) + (b'' if method == 'HEAD' else data)); await asyncio.wait_for(w.drain(), 60); return h.get('connection', '').lower() != 'close'
+        err = lambda status, t: reply(status, dumps({'error': t}), Content_Type='application/json')
+        # 不要访问码时只认本机地址，免得别的网页借域名绕进来；要访问码时，凭据本身就挡住了
+        if not re.match(r'[\w.\-]+(:\d+)?$|\[[0-9a-fA-F:.]+\](:\d+)?$', host) or not self.code and not re.match(r'(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$', host): return await err('421 Misdirected Request', '只能用 127.0.0.1 或 localhost 打开')
+        origin = h.get('origin')
+        if origin is not None and origin not in ('http://' + host, 'https://' + host) or h.get('sec-fetch-site') == 'cross-site' and path.startswith('/api/'): return await err('403 Forbidden', '来源不被允许')
+        if self.code:
+            from urllib.parse import parse_qs
+            given = parse_qs(body.decode('utf-8', 'replace') if method == 'POST' and path == '/login' else query).get('code')
+            if given and path in ('/', '/login'):
+                why = self.try_code(given[0])
+                if why: return await reply('403 Forbidden', LOGIN % why, Content_Type=TYPES['.html'])
+                return await reply('303 See Other', Location='/', Set_Cookie='view_key=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000' % self.key)
+            got = [x.strip()[9:] for x in h.get('cookie', '').split(';') if x.strip().startswith('view_key=')]
+            if not any(hmac.compare_digest(x.encode(), self.key.encode()) for x in got):
+                return await (err('401 Unauthorized', '需要访问码，请刷新网页') if path.startswith('/api/') else reply('200 OK' if path in ('/', '/login') else '401 Unauthorized', LOGIN % '', Content_Type=TYPES['.html']))
+        if method not in ('GET', 'HEAD'): return await err('405 Method Not Allowed', '这里只能看，不能操作')
+        if path == '/api/v1/characters': return await reply('200 OK', dumps({'characters': [c.brief() for c in self.hub.chars.values()], 'current': self.hub.current()}), Content_Type='application/json')
+        if path == '/api/v1/stream': return await self.stream(r, w, h, query, origin, err)
+        f = self.files.get(path)
+        if not f: return await err('404 Not Found', '没有这个页面')
+        if h.get('if-none-match') == f[2]: return await reply('304 Not Modified', ETag=f[2])
+        return await reply('200 OK', f[1], Content_Type=f[0], ETag=f[2])
+
+    async def stream(self, r, w, h, query, origin, err):
+        key = h.get('sec-websocket-key'); m = re.search(r'(?:^|&)c=(\w+)', query); c = self.hub.chars.get(m.group(1)) if m else None
+        if not key or h.get('upgrade', '').lower() != 'websocket' or origin is None: return await err('400 Bad Request', '这个地址只给画面用')
+        w.write(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % base64.b64encode(hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()).encode())
+        if not c: w.write(Socket.pack(8, struct.pack('>H', 4001) + (self.hub.current() or '').encode())); await w.drain(); return False    # 小程序重启过，编号变了
+        await Socket(r, w, c).run(); return False
+
+
+STAT, BUILD = {'errors': 0}, ''
+
+
+async def main():
+    global BUILD
+    loop = asyncio.get_event_loop(); pipe = asyncio.StreamReader(limit=1 << 18); await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(pipe), sys.stdin.buffer)
+    conf = json.loads((await pipe.readline()).decode()); hub = Hub(); web = Web(hub, conf)
+    BUILD = hashlib.md5(''.join(sorted(k + v[2] for k, v in web.files.items())).encode()).hexdigest()[:12]
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM, 0, conf['fd']); s.setblocking(False); await asyncio.start_server(web.client, sock=s, limit=16384)
+
+    async def beat():
+        n = 0
+        while True:
+            if n % 4 == 0: os.write(1, b'.')      # 告诉主进程自己还活着
+            n += 1; hub.tick(); await asyncio.sleep(.5)
+    asyncio.ensure_future(beat()); rest = time.monotonic()
+    while True:
+        try: sid, kind, n = FRAME.unpack(await pipe.readexactly(FRAME.size)); data = await pipe.readexactly(n) if n else b''
+        except asyncio.IncompleteReadError: return          # 主进程没了，跟着退出
+        try: hub.frame(sid, kind, data)
+        except Exception: STAT['errors'] += 1
+        if time.monotonic() - rest > .03: await asyncio.sleep(0); rest = time.monotonic()     # 滚屏很猛时也让网页有机会
+
+
+if __name__ == '__main__':
+    try: os.nice(5); resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+    except (OSError, ValueError): pass
+    asyncio.get_event_loop().run_until_complete(main())

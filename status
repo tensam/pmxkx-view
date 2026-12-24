@@ -1,0 +1,8 @@
+#!/bin/sh
+# 找一个 3.6 以上的 Python 3，交给 app/cli.py
+me=$(readlink -f "$0" 2>/dev/null || echo "$0"); here=$(cd "$(dirname "$me")" && pwd)
+for p in "$PMXKX_PYTHON" python3 /usr/bin/python3 python3.13 python3.12 python3.11 python3.10 python3.9 python3.8 python3.7 python3.6; do
+  [ -n "$p" ] && command -v "$p" >/dev/null 2>&1 || continue
+  "$p" -I -c 'import sys; sys.exit(sys.version_info < (3, 6))' 2>/dev/null && exec "$p" -I -B "$here/app/cli.py" status "$@"
+done
+echo "需要 Python 3.6 或更新的版本，没有找到。Debian/Ubuntu 可以用 sudo apt install python3 安装。" >&2; exit 1
