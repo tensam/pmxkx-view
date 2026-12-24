@@ -19,6 +19,7 @@ CMD = re.compile(r'(?:l|look|jiasi|%s|go (?:%s))$' % (WAYS, WAYS))
 SIT = re.compile(r'(dazuo|tuna|jingzuo|sleep)(?: \d{1,9})?$')
 
 OPEN, LOGIN, GAME, TYPED, GAP, CLOSE = b'O', b'L', b'G', b'C', b'P', b'X'
+HAND, STATE, PAGE = b'H', b'S', b'N'        # 连接号写 0：交出画面、接回画面、给画面的几句话
 FRAME = struct.Struct('>IcI')
 
 

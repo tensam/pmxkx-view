@@ -11,7 +11,7 @@ const stage = new Stage($('#stage'), calm); app.stage = stage;
 app.pos = () => ({ here: app.s && app.s.room && app.s.room.id, trail: app.trail });
 
 // ---- 模型合并：每种事件改快照里的哪一块 ----
-const WHOLE = { conn: 'conn', hero: 'hero', vitals: 'vitals', room: 'room', equip: 'equip', time: 'time', sky: 'sky', mission: 'mission', realm: 'realm', support: 'support' };
+const WHOLE = { conn: 'conn', hero: 'hero', vitals: 'vitals', room: 'room', equip: 'equip', time: 'time', sky: 'sky', mission: 'mission', realm: 'realm', support: 'support', kit: 'kit' };
 export function merge(s, type, d) {
   if (WHOLE[type]) s[WHOLE[type]] = d;
   else if (type === 'people') { s.people = d.people; s.items = d.items; }
@@ -37,8 +37,11 @@ function take(m) {
   if (m.type === 'raw.history') return panels.rawAdd(m.data, true);
   if (m.type === 'snapshot') { if (newer(m.data.build)) return; app.s = m.data; $('#hud').hidden = false; if (!FRIEND) loadMap(); app.trail = []; walked(app.s.room); hud.forget(); stage.snapshot(app.s); document.title = (app.s.hero && app.s.hero.name || '') + '　飘渺侠客行'; }
   else { if (!app.s) return; merge(app.s, m.type, m.data); if (m.type === 'room') walked(m.data); if (!document.hidden) stage.on(m.type, m.data); }
+  if (FRIEND && (m.type === 'snapshot' || m.type === 'kit')) kitNote(app.s.kit || {});
   dirty = true; panels.update(m.type);
 }
+// 角落里的版本号，和新版本在等什么
+function kitNote(k) { let n = $('#kit'); if (!n) document.body.append(n = el('p', { id: 'kit' })); n.textContent = [k.say, k.version && '版本 ' + k.version].filter(Boolean).join('　'); }
 let toastT; function toast(t, ok) { const n = $('#net'); clearTimeout(toastT); n.textContent = t || ''; n.hidden = !t; n.classList.toggle('ok', !!ok); if (ok) toastT = setTimeout(() => { n.hidden = true; }, 3000); }
 app.toast = toast;
 let retry; function link() {
@@ -46,7 +49,7 @@ let retry; function link() {
   const w = app.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/stream?c=${app.char}`);
   w.onopen = () => { app.tries = 0; toast(''); if (app.wantRaw) w.send('{"type":"raw","on":true}'); };
   w.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (m.char && m.char !== app.char && m.type !== 'team') return; take(m); };
-  w.onclose = e => { app.ws = null; if (FRIEND && e.code === 4001) return void (e.reason ? app.pick(e.reason) : enter()); app.tries++; if (app.tries > 1) toast(FRIEND ? '画面断了，正在重连。游戏不受影响。' : navigator.onLine === false ? '手机没有网络，等网络恢复。' : '画面断了，正在重连。角色照常在玩。'); retry = setTimeout(link, Math.min(15000, 700 * 2 ** app.tries)); };
+  w.onclose = e => { app.ws = null; if (FRIEND && e.code === 4003) return void location.reload(); if (FRIEND && e.code === 4001) return void (e.reason ? app.pick(e.reason) : enter()); app.tries++; if (app.tries > 1) toast(FRIEND ? '画面断了，正在重连。游戏不受影响。' : navigator.onLine === false ? '手机没有网络，等网络恢复。' : '画面断了，正在重连。角色照常在玩。'); retry = setTimeout(link, Math.min(15000, 700 * 2 ** app.tries)); };
 }
 app.raw = on => { app.wantRaw = on; if (app.ws && app.ws.readyState === 1) app.ws.send(JSON.stringify({ type: 'raw', on })); };
 app.control = async (action, id = app.char, extra = {}) => { try { await api('/control?c=' + id, { body: { action, ...extra } }); toast('已发出', true); } catch (e) { toast(e.message); toastT = setTimeout(() => toast(''), 6000); } };
@@ -66,7 +69,7 @@ async function enter() {
     const { characters, current } = await api('/characters'); let c = new URLSearchParams(location.search).get('c'); try { c ||= localStorage.getItem('char'); } catch { /* 无痕模式 */ }
     if (!characters.length) { $('#hud').hidden = true; toast('等客户端连上来。角色登录成功后，画面会自己出现。'); return void setTimeout(enter, 2000); } if (FRIEND && !app.s) toast('');
     app.char = characters.some(x => x.id === c) ? c : current || characters[0].id; enters = 0; panels ||= new Panels(app); link();
-  } catch (e) { toast((e.net ? '网页没连上服务器：' : '服务器在，但接口出错：') + e.message); setTimeout(enter, Math.min(15000, 2000 * 1.5 ** enters++)); }
+  } catch (e) { if (FRIEND && e.status === 401) return void location.reload(); toast((e.net ? '网页没连上服务器：' : '服务器在，但接口出错：') + e.message); setTimeout(enter, Math.min(15000, 2000 * 1.5 ** enters++)); }
 }
 if (!FRIEND) $('#mini').onclick = () => panels.toggle('map');
 $('#who').onclick = async () => {
@@ -86,4 +89,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !l
 addEventListener('resize', () => { dirty = true; });
 if (new URLSearchParams(location.search).has('debug')) window.app = app;
 stage.snapshot({ room: { id: 12, name: '', type: 'gate', style: 'jiangnan', exits: [] }, people: [], posture: 'stand', hero: {}, equip: {}, time: null });
+if (FRIEND) { const bare = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); }; bare(); addEventListener('hashchange', bare); }   // 网址里带着访问码，进来以后抹掉
 toast('正在进入江湖'); enter();

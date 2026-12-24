@@ -3,9 +3,10 @@
 和转发不在一个进程，这里出任何错都碰不到游戏连接。只用 Python 标准库（最低 3.6）。
 只看不操作：网页发来的东西除了“要不要看原文”以外一律不理，也没有任何通往游戏的路。
 """
-import asyncio, base64, codecs, collections, copy, hashlib, hmac, importlib.util, json, os, re, resource, socket, struct, sys, time
+import asyncio, base64, codecs, collections, copy, hashlib, hmac, importlib.util, ipaddress, json, os, re, resource, socket, struct, sys, time
+from urllib.parse import parse_qs
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from world import World      # world、parser 两份解析代码
 
@@ -41,7 +42,7 @@ class Char:
     def envelope(self, t, d): self.seq += 1; return dumps({'v': 1, 'seq': self.seq, 'ts': round(time.time(), 3), 'char': self.id, 'type': t, 'data': d})
 
     def snapshot(self):
-        s = dict(self.p.snapshot()); s['hero'] = dict(s['hero'], id=self.id); s.update(linked=True, serverTime=time.time(), build=BUILD); return s
+        s = dict(self.p.snapshot()); s['hero'] = dict(s['hero'], id=self.id); s.update(linked=True, serverTime=time.time(), build=BUILD, kit=KIT); return s
 
     def push(self, t, d, raw=False):
         if self.watch:
@@ -57,6 +58,13 @@ class Char:
     def online(self, on):
         self.live, self.seen = on, time.time()
         self.feed({'t': 'status', 'ts': time.time(), 'conn': 'online' if on else 'offline', 'mode': 'observe'})
+
+    def save(self): return {'id': self.id, 's': self.p.s, 'daily': self.p.daily, 'outfits': self.p.outfits, 'raw': list(self.raw), 'live': self.live, 'seen': self.seen}
+
+    def back(self, d):
+        """接回旧进程记着的画面。新版多出来的项目用默认值，旧版没有也不要紧。"""
+        for k, v in d['s'].items(): self.p.s[k] = dict(self.p.s[k], **v) if isinstance(v, dict) and isinstance(self.p.s.get(k), dict) else v
+        self.p.daily = {k: tuple(v) for k, v in d.get('daily', {}).items()}; self.p.outfits = d.get('outfits', {}); self.raw.extend(d.get('raw', ())); self.live, self.seen = d['live'], d['seen']; return self
 
     def brief(self):
         h, r = self.p.s['hero'], self.p.s['room'] or {}
@@ -111,6 +119,18 @@ class Conn:
 
 class Hub:
     def __init__(self): self.conns, self.chars, self.owner, self.n = {}, collections.OrderedDict(), {}, 0
+
+    def save(self):
+        """整份交给下一个画面进程：只走内存里的管道，不落盘。"""
+        def conn(k): b, f = k.dec.getstate(); return {'sid': k.sid, 'char': k.char and k.char.id, 'tail': k.tail, 'head': k.head, 'skip': k.skip, 'dec': [b.hex(), f], 'old': k.old, 'events': k.events}
+        return dumps({'n': self.n, 'chars': [c.save() for c in self.chars.values()], 'conns': [conn(k) for k in self.conns.values()]}).encode()
+
+    def back(self, d):
+        for x in d.get('chars', ()): self.chars[x['id']] = Char(x['id']).back(x)
+        self.n = d.get('n', 0)
+        for x in d.get('conns', ()):
+            k = self.conns[x['sid']] = Conn(x['sid'], self); k.char = self.chars.get(x['char']); k.tail, k.head, k.skip, k.old, k.events = x['tail'], x['head'], x['skip'], x['old'], x['events']; k.dec.setstate((bytes.fromhex(x['dec'][0]), x['dec'][1]))
+        self.own()
 
     def new(self): self.n += 1; c = self.chars['c%d' % self.n] = Char('c%d' % self.n); return c
 
@@ -219,15 +239,19 @@ class Socket:
             await asyncio.gather(*jobs, return_exceptions=True)
 
 
-LOGIN = '''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>飘渺侠客行</title>
+# 网址里 # 后面带着访问码：# 后面的内容浏览器不会发给任何服务器，这里读出来换成 cookie，再从地址栏抹掉
+SCRIPT = "var c=decodeURIComponent(location.hash.slice(1)),f=document.forms[0];if(c){history.replaceState(null,'','/');f.hidden=true;f.code.value=c;f.submit()}"
+LOGIN = '''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>请输入访问码</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#12101f;color:#f4e9d2;font:18px/1.6 sans-serif}form{width:min(320px,86vw)}input,button{box-sizing:border-box;width:100%%;min-height:48px;margin-top:10px;font-size:18px;border:2px solid #6b5a86;background:#241f38;color:#f4e9d2;padding:0 12px}button{background:#a8322a;border-color:#a8322a}p{color:#ff9d86;min-height:1.6em}</style>
-<form method="post" action="/login"><label for="c">访问码</label><input id="c" name="code" autocomplete="off" autocapitalize="characters" autofocus><button>打开画面</button><p role="alert">%s</p></form></html>'''
+<form method="post" action="/login"><label for="c">访问码</label><input id="c" name="code" autocomplete="off" autocapitalize="characters" autofocus><button>打开</button><p role="alert">%s</p></form><script>''' + SCRIPT.replace('%', '%%') + '</script></html>'
+SUM = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
 
 
 class Web:
-    def __init__(self, hub, conf):
-        self.hub, self.code, self.fails, self.files, self.open = hub, conf.get('code'), collections.deque(), {}, 0
-        self.key = self.code and hmac.new(self.code.encode(), b'pmxkx-view', hashlib.sha256).hexdigest()
+    GUESTS, SEATS = 60, 200                         # 没过访问码的、过了的，最多各占多少个连接
+
+    def __init__(self, hub):
+        self.hub, self.code, self.key, self.fails, self.files, self.guests, self.open = hub, None, None, collections.OrderedDict(), {}, collections.OrderedDict(), 0
         root = os.path.join(os.path.dirname(HERE), 'web')
         for at, _, fs in os.walk(root):           # 启动时全读进来；不在表里的路径一律没有
             for f in fs:
@@ -237,33 +261,53 @@ class Web:
                     self.files['/' + os.path.relpath(os.path.join(at, f), root).replace(os.sep, '/')] = (t, d, '"%s"' % hashlib.md5(d).hexdigest())
         self.files['/'] = self.files['/index.html']
 
+    def page(self, d):
+        """看护给的几句话。访问码换了，正开着的旧网页一律断开。"""
+        global KIT
+        code, kit = d.get('code'), {k: d.get(k) for k in ('version', 'say')}
+        if code != self.code:
+            self.code, self.key = code, code and hmac.new(code.encode(), b'pmxkx-view', hashlib.sha256).hexdigest(); self.fails.clear()
+            for c in self.hub.chars.values(): [w.bye(4003) for w in list(c.watch)]
+        if kit != KIT: KIT = kit; [c.push('kit', kit) for c in self.hub.chars.values()]
+
     def head(self, status, h, n, host):
         base = {'Content-Length': str(n), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-cache',
-                'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://%s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" % host}
+                'Content-Security-Policy': "default-src 'self'; script-src 'self' 'sha256-%s'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://%s wss://%s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" % (SUM, host, host)}
         base.update(h); return ('HTTP/1.1 %s\r\n' % status + ''.join('%s: %s\r\n' % x for x in base.items()) + '\r\n').encode()
 
-    def try_code(self, code):
-        """→ None 对；否则是给人看的原因。猜错太多次就先停一分钟。"""
-        now = time.monotonic()
-        while self.fails and now - self.fails[0] > 60: self.fails.popleft()
-        if len(self.fails) >= 10: return '试错太多次，一分钟后再来。'
+    def try_code(self, code, who):
+        """→ None 对；否则是给人看的原因。同一个来源一分钟猜错十次就先停一停，不连累别人。"""
+        now = time.monotonic(); l = self.fails.setdefault(who, collections.deque()); self.fails.move_to_end(who)
+        while len(self.fails) > 2000: self.fails.popitem(False)
+        while l and now - l[0] > 60: l.popleft()
+        if len(l) >= 10: return '试错太多次，一分钟后再来。'
         if hmac.compare_digest(re.sub(r'[\s-]', '', code).upper().encode(), self.code.encode()): return None
-        self.fails.append(now); return '访问码不对。'
+        l.append(now); return '访问码不对，或者网址换过了。在服务器上输入 pmxkx-view 看现在的网址。'
+
+    @staticmethod
+    def who(w, h):
+        """是谁在试：经网址进来的看网址那边报的来源，直接连上来的看它自己的地址。"""
+        a = (w.get_extra_info('peername') or ('?',))[0]; near = a.startswith('127.')
+        if near and h.get('cf-connecting-ip'): a = h['cf-connecting-ip'][:45]
+        try: i = ipaddress.ip_address(a); a = str(ipaddress.ip_network('%s/64' % a, False)) if i.version == 6 else a
+        except ValueError: pass
+        return a, near
 
     async def client(self, r, w):
-        self.open += 1
+        self.open += 1; self.guests[w] = 1
+        if len(self.guests) > self.GUESTS: old, _ = self.guests.popitem(False); old.transport.abort()       # 占着不说话的先让位
         try:
-            if self.open <= 200:
+            if self.open <= self.SEATS + self.GUESTS:
                 s = w.get_extra_info('socket')
                 if s is not None:
                     try: s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     except OSError: pass
                 while await self.one(r, w): pass
         except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ValueError, UnicodeError): pass
-        finally: self.open -= 1; w.close()
+        finally: self.open -= 1; self.guests.pop(w, None); w.close()
 
     async def one(self, r, w):
-        raw = await asyncio.wait_for(r.readuntil(b'\r\n\r\n'), 30); rows = raw.decode('latin-1').split('\r\n'); method, target, _ = rows[0].split(' ', 2)
+        raw = await asyncio.wait_for(r.readuntil(b'\r\n\r\n'), 10 if w in self.guests else 60); rows = raw.decode('latin-1').split('\r\n'); method, target, _ = rows[0].split(' ', 2)
         h = {k.strip().lower(): v.strip() for k, v in (x.split(':', 1) for x in rows[1:] if ':' in x)}; n = int(h.get('content-length') or 0); host = h.get('host', '')
         if n > 4096 or n < 0 or 'transfer-encoding' in h: return False
         body = await asyncio.wait_for(r.readexactly(n), 10) if n else b''; path, _, query = target.partition('?')
@@ -271,20 +315,18 @@ class Web:
             x = {k.replace('_', '-'): v for k, v in more.items()}; data = data.encode() if isinstance(data, str) else data
             w.write(self.head(status, x, len(data), host) + (b'' if method == 'HEAD' else data)); await asyncio.wait_for(w.drain(), 60); return h.get('connection', '').lower() != 'close'
         err = lambda status, t: reply(status, dumps({'error': t}), Content_Type='application/json')
-        # 不要访问码时只认本机地址，免得别的网页借域名绕进来；要访问码时，凭据本身就挡住了
-        if not re.match(r'[\w.\-]+(:\d+)?$|\[[0-9a-fA-F:.]+\](:\d+)?$', host) or not self.code and not re.match(r'(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$', host): return await err('421 Misdirected Request', '只能用 127.0.0.1 或 localhost 打开')
+        if not self.code: return await err('503 Service Unavailable', '正在启动，过几秒再试')
+        if not re.match(r'[\w.\-]+(:\d+)?$|\[[0-9a-fA-F:.]+\](:\d+)?$', host): return await err('421 Misdirected Request', '网址不对')
         origin = h.get('origin')
         if origin is not None and origin not in ('http://' + host, 'https://' + host) or h.get('sec-fetch-site') == 'cross-site' and path.startswith('/api/'): return await err('403 Forbidden', '来源不被允许')
-        if self.code:
-            from urllib.parse import parse_qs
-            given = parse_qs(body.decode('utf-8', 'replace') if method == 'POST' and path == '/login' else query).get('code')
-            if given and path in ('/', '/login'):
-                why = self.try_code(given[0])
-                if why: return await reply('403 Forbidden', LOGIN % why, Content_Type=TYPES['.html'])
-                return await reply('303 See Other', Location='/', Set_Cookie='view_key=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000' % self.key)
-            got = [x.strip()[9:] for x in h.get('cookie', '').split(';') if x.strip().startswith('view_key=')]
-            if not any(hmac.compare_digest(x.encode(), self.key.encode()) for x in got):
-                return await (err('401 Unauthorized', '需要访问码，请刷新网页') if path.startswith('/api/') else reply('200 OK' if path in ('/', '/login') else '401 Unauthorized', LOGIN % '', Content_Type=TYPES['.html']))
+        if method == 'POST' and path == '/login':
+            who, near = self.who(w, h); why = self.try_code((parse_qs(body.decode('utf-8', 'replace')).get('code') or [''])[0], who)
+            if why: return await reply('403 Forbidden', LOGIN % why, Content_Type=TYPES['.html'])
+            return await reply('303 See Other', Location='/', Set_Cookie='view_key=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000' % self.key + ('; Secure' if near and h.get('x-forwarded-proto') == 'https' else ''))
+        got = [x.strip()[9:] for x in h.get('cookie', '').split(';') if x.strip().startswith('view_key=')]
+        if not any(hmac.compare_digest(x.encode(), self.key.encode()) for x in got):
+            return await (err('401 Unauthorized', '网址换过了，在服务器上输入 pmxkx-view 看新的') if path.startswith('/api/') else reply('200 OK' if path in ('/', '/login') else '401 Unauthorized', LOGIN % '', Content_Type=TYPES['.html']))
+        self.guests.pop(w, None)
         if method not in ('GET', 'HEAD'): return await err('405 Method Not Allowed', '这里只能看，不能操作')
         if path == '/api/v1/characters': return await reply('200 OK', dumps({'characters': [c.brief() for c in self.hub.chars.values()], 'current': self.hub.current()}), Content_Type='application/json')
         if path == '/api/v1/stream': return await self.stream(r, w, h, query, origin, err)
@@ -301,13 +343,26 @@ class Web:
         await Socket(r, w, c).run(); return False
 
 
-STAT, BUILD = {'errors': 0}, ''
+STAT, BUILD, KIT = {'errors': 0}, '', {}
+
+
+def humble():
+    """用 root 装的：监听口和文件都到手以后，换成什么权限都没有的用户再干活。"""
+    if os.geteuid(): return
+    import pwd
+    try: u = pwd.getpwnam('nobody'); u, g = u.pw_uid, u.pw_gid
+    except KeyError: u = g = 65534
+    os.setgroups([]); os.setgid(g); os.setuid(u)
 
 
 async def main():
     global BUILD
     loop = asyncio.get_event_loop(); pipe = asyncio.StreamReader(limit=1 << 18); await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(pipe), sys.stdin.buffer)
-    conf = json.loads((await pipe.readline()).decode()); hub = Hub(); web = Web(hub, conf)
+    conf = json.loads((await pipe.readline()).decode()); hub = Hub(); web = Web(hub); humble()
+    async def frame(): sid, kind, n = FRAME.unpack(await pipe.readexactly(FRAME.size)); return sid, kind, await pipe.readexactly(n) if n else b''
+    web.page(json.loads((await frame())[2].decode()))              # 头两帧一定是：几句话、上一个画面进程记着的内容
+    try: hub.back(json.loads((await frame())[2].decode()))
+    except (ValueError, KeyError, TypeError, AttributeError): STAT['errors'] += 1; hub.__init__()
     BUILD = hashlib.md5(''.join(sorted(k + v[2] for k, v in web.files.items())).encode()).hexdigest()[:12]
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM, 0, conf['fd']); s.setblocking(False); await asyncio.start_server(web.client, sock=s, limit=16384)
 
@@ -318,9 +373,13 @@ async def main():
             n += 1; hub.tick(); await asyncio.sleep(.5)
     asyncio.ensure_future(beat()); rest = time.monotonic()
     while True:
-        try: sid, kind, n = FRAME.unpack(await pipe.readexactly(FRAME.size)); data = await pipe.readexactly(n) if n else b''
+        try: sid, kind, data = await frame()
         except asyncio.IncompleteReadError: return          # 主进程没了，跟着退出
-        try: hub.frame(sid, kind, data)
+        if kind == b'H':
+            x = hub.save(); d = memoryview(b'S' + struct.pack('>I', len(x)) + x)
+            while d: d = d[os.write(1, d):]
+            return
+        try: web.page(json.loads(data.decode())) if kind == b'N' else hub.frame(sid, kind, data)
         except Exception: STAT['errors'] += 1
         if time.monotonic() - rest > .03: await asyncio.sleep(0); rest = time.monotonic()     # 滚屏很猛时也让网页有机会
 
