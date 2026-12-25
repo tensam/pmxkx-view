@@ -59,13 +59,15 @@ def launch(by_hand=True):
 
 
 def keep():
-    """定时表每分钟来一次：不在就叫起来。起来就死的多试几次，新版站不住时能早点换回旧版。"""
-    for _ in range(6):
-        for i in range(9):                                  # 头一回马上看，之后等四秒；停了、卸载了就走
-            if not os.path.exists(at('conf.json')) or os.path.exists(at('stopped')) or guarding(): return
-            if _ == 0: break
-            time.sleep(.5)
-        launch(False); time.sleep(.5)
+    """定时表每分钟来一次：不在就叫起来，再守 45 秒，中途没了也马上叫。
+    角色断开以后，有的客户端脚本 30 秒后只重连一次，空档要比这个短。起来就死的一趟最多试六次，新版站不住时能早点换回旧版。"""
+    end, last, n, old = time.monotonic() + 45, None, 0, True
+    while os.path.exists(at('conf.json')) and not os.path.exists(at('stopped')):      # 停了、卸载了就走
+        now = time.monotonic()
+        if now >= end or n == 6 and now >= last + 5: return
+        if n < 6 and not guarding() and (last is None or now >= last + 5): launch(False); last, n = now, n + 1
+        elif old and guarding(): old = False; systemd() or cron(table())      # 以前装的只有每分钟那一行，补上
+        time.sleep(.5)
 
 
 def trouble():
@@ -362,7 +364,12 @@ def boot():
         if p and p.returncode == 0: return True
         disk.drop(UNIT)
     alive = any(n in ('cron', 'crond', 'busybox') for n in map(comm, filter(str.isdigit, os.listdir('/proc'))))
-    return alive and "'" not in me and '%' not in me and cron("* * * * * /bin/sh '%s' _keep >/dev/null 2>&1 %s" % (me, MARK))
+    return alive and "'" not in me and '%' not in me and cron(table())
+
+
+def table():
+    """每分钟一次；开机时马上来一次，不用等满一分钟。"""
+    return '\n'.join("%s /bin/sh '%s' _keep >/dev/null 2>&1 %s" % (t, os.path.join(DIR, 'now/pmxkx-view'), MARK) for t in ('* * * * *', '@reboot'))
 
 
 def comm(pid):

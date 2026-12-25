@@ -70,7 +70,15 @@ class Iptables:
         return [l.split() for l in out.splitlines() if re.search(r'--comment "?%s"?(\s|$)' % NAME, l)]
 
     def drop(self):
-        for l in self.mine(): run('iptables', '-w', '5', '-t', 'nat', '-D', *[x.strip('"') for x in l[1:]])
+        for l in self.mine():
+            if run('iptables', '-w', '5', '-t', 'nat', '-D', *[x.strip('"') for x in l[1:]])[0]: continue
+            n = self.at()                                            # 有的版本（1.8.11）按原文认不出带 recent 的规则，改按第几条删
+            if n: run('iptables', '-w', '5', '-t', 'nat', '-D', 'OUTPUT', str(n))
+
+    def at(self):
+        """自己的规则现在排第几条；没有就是 0。"""
+        l = [x.split() for x in run('iptables', '-w', '5', '-t', 'nat', '-S', 'OUTPUT')[1].splitlines() if x.startswith('-A OUTPUT ')]; m = self.mine()
+        return next((i for i, x in enumerate(l, 1) if x in m), 0)
 
     def there(self): return bool(self.mine())
 
