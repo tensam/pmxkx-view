@@ -332,7 +332,7 @@ export class Stage {
     const C = this.c; let sx = 0, sy = 0; if (this.shake) { const k = 1 - (this.real - this.shake.at) / .32; if (k > 0) { const q = this.shake.k * 5 * k * k; sx = R(Math.sin(this.real * 97) * q) * Z; sy = R(Math.cos(this.real * 83) * q * .7) * Z; } else this.shake = null; }
     C.setTransform(1, 0, 0, 1, 0, 0); C.globalAlpha = 1; C.imageSmoothingEnabled = false; if (sx || sy) C.drawImage(this.lo, 0, 0, vw * Z, vh * Z); C.drawImage(this.lo, sx, sy, vw * Z, vh * Z);
     for (const q of signs) this.text(q.s, (q.X + q.w / 2) * Z + sx, (q.y + q.hh / 2) * Z + sy, this.u, '#fbe9c2', { a: 1 - dim * .9, edge: '#2a1a10' });
-    this.names(sx, sy); for (const a of list) { this.label(a, sx, sy); this.badges(C, a, sx, sy); } this.speak(C, sx, sy); this.fx.drawWords((w, k, z, dy, al) => this.text((w.crit ? '暴击 ' : '') + w.s, (w.x - cam) * Z + sx, (w.y - top + dy) * Z + sy, this.u * w.big * z, w.col, { a: al, auto: w.auto }), t); if (this.banner) this.plate(C); if (this.shouts.size) this.cries(C, sx, sy);
+    this.names(sx, sy); for (const a of list) { this.label(a, sx, sy); this.badges(C, a, sx, sy); } this.speak(C, sx, sy); this.words(sx, sy, t); if (this.banner) this.plate(C); if (this.shouts.size) this.cries(C, sx, sy);
     if (this.extra && !this.combat) { const m = vw / 2, y = signs.reduce((y, q) => q.X < m + 34 && q.X + q.w > m - 34 && q.y + q.hh > vh - 18 ? Math.min(y, q.y - 7) : y, vh - 9); this.text(`此处还有 ${this.extra} 人`, this.cv.width / 2, y * Z, this.u, '#f4f1e2'); }   // 底下有路牌就写在牌子上方 C.setTransform(1, 0, 0, 1, 0, 0);
   }
   fig(m, a, t) {
@@ -369,6 +369,17 @@ export class Stage {
     if (side !== 'front') { r(X + (w >> 1) - 2, y + hh, 4, side === 'back' ? 9 : 15, '#2a1a10'); r(X + (w >> 1) - 1, y + hh, 2, side === 'back' ? 8 : 14, '#7a5231'); }
     r(X - 1, y, w + 2, hh, '#2a1a10'); r(X, y - 1, w, hh + 2, '#2a1a10'); r(X, y, w, hh, '#6b452a'); r(X, y, w, 1, '#a87647'); r(X, y + hh - 1, w, 1, '#4a2e1b');
     for (let i = 0; i < 5; i++) { if (side === 'left') r(X - 2 - i, y + (hh >> 1) - 5 + i, 1, 10 - i * 2, '#f0c060'); else if (side === 'right') r(X + w + 1 + i, y + (hh >> 1) - 5 + i, 1, 10 - i * 2, '#f0c060'); else { const up = side === 'back'; r(X + (w >> 1) - 5 + i, up ? y - 3 - i : y + hh + 1 + i, 10 - i * 2, 1, '#f0c060'); } }
+  }
+  // 飘起来的数字。碰到绝招大字条或上方面板就往下让，让到名字下面，几个数字之间也不压；让过的不再跳回去
+  words(sx, sy, t) {
+    const C = this.c, u = this.u, cw = this.cv.width, dp = cw / (this.cv.clientWidth || cw), wall = (this.blocks || []).filter(b => b[1] * dp < this.cv.height * .4).map(b => b.map(v => v * dp)), put = [], B = this.banner && this.real - this.banner.at <= this.banner.dur && this.band();
+    if (B) wall.push([0, B.y - B.hh * .72 - B.st - u * 16, cw, B.y + B.hh * .72 + B.st]);
+    const names = [this.hero, ...this.actors.values()].filter(a => a && a.ny != null && this.shown(a)).map(a => { const x = (a.x + (a.ox || 0) - this.cam) * this.Z + sx, w = a.name.length * u * 6 + u; return [x - w, a.ny - u * 7, x + w, a.ny + u * 7]; });
+    this.fx.drawWords((w, k, z, dy, al) => {
+      const s = (w.crit ? '暴击 ' : '') + w.s, y0 = (w.y - this.top + dy) * this.Z + sy, f = u * w.big, h = f * 6 + u; C.font = `${Math.max(8, R(f * 12))}px ${FONT}`; const half = C.measureText(s).width / 2, x = clamp((w.x - this.cam) * this.Z + sx, Math.min(half + u * 3, cw / 2), Math.max(cw - half - u * 3, cw / 2));
+      let y = y0 + (w.low || 0); for (let n = 0; n < 12; n++) { const q = [...wall, ...(w.low ? [...names, ...put] : put.filter(q => q.low))].find(q => q[0] < x + half && q[2] > x - half && q[1] < y + h && q[3] > y - h); if (!q) break; y = q[3] + h + 1; w.low = y - y0; }
+      const box = [x - half, y - h, x + half, y + h]; box.low = w.low; put.push(box); this.text(s, x, y, f * z, w.col, { a: al, auto: w.auto });
+    }, t);
   }
   // 描边像素字。z 是 12 像素的几倍
   text(s, x, y, z, col, o = {}) {
@@ -410,8 +421,11 @@ export class Stage {
     }
   }
   // 绝招大字。inset 是上方面板占到多低（网页像素），大字躲在它下面，也不压到两人的名字，地方不够就把字缩小。side：竖屏时小地图从哪儿开始，大字写在它左边
+  band() {
+    const B = this.banner, cw = this.cv.width, ch = this.cv.height, n = Math.max(2, B.s.length), dp = cw / (this.cv.clientWidth || cw), room = this.side ? this.side * dp - this.u * 4 : cw, mid = room / 2, up = (this.inset || 0) * dp + this.u * (B.foe ? 25 : 17), low = Math.min(...[this.hero, this.foe].filter(Boolean).map(a => (Math.min(a.y, FOOT) - heightOf(a) - 9 - this.top) * this.Z - this.u * 7)), U = Math.max(this.u + 1, Math.floor(Math.min(room * (this.side ? .94 : .74) / n, ch * .15, (low - up) / 1.5) / 12)), hh = U * 12, y = R(Math.max(up + hh * .72, Math.min(ch * .31, low - hh * .75))); return { U, hh, y, mid, st: Math.max(2, this.Z) };
+  }
   plate(C) {
-    const B = this.banner, k = this.real - B.at, cw = this.cv.width, ch = this.cv.height; if (k > B.dur) { this.banner = null; return; } const i = this.calm ? 1 : ease(clamp(k / .16, 0, 1)), o = clamp((B.dur - k) / .22, 0, 1), n = Math.max(2, B.s.length), dp = cw / (this.cv.clientWidth || cw), room = this.side ? this.side * dp - this.u * 4 : cw, mid = room / 2, up = (this.inset || 0) * dp + this.u * (B.foe ? 25 : 17), low = Math.min(...[this.hero, this.foe].filter(Boolean).map(a => (Math.min(a.y, FOOT) - heightOf(a) - 9 - this.top) * this.Z - this.u * 7)), U = Math.max(this.u + 1, Math.floor(Math.min(room * (this.side ? .94 : .74) / n, ch * .15, (low - up) / 1.5) / 12)), hh = U * 12, y = R(Math.max(up + hh * .72, Math.min(ch * .31, low - hh * .75))), [lt, md, dk] = B.foe ? [FOE.text, FOE.line, FOE.streak] : B.col, st = Math.max(2, this.Z);
+    const B = this.banner, k = this.real - B.at, cw = this.cv.width; if (k > B.dur) { this.banner = null; return; } const i = this.calm ? 1 : ease(clamp(k / .16, 0, 1)), o = clamp((B.dur - k) / .22, 0, 1), { U, hh, y, mid, st } = this.band(), [lt, md, dk] = B.foe ? [FOE.text, FOE.line, FOE.streak] : B.col;
     C.globalAlpha = (B.foe ? .9 : .72) * o; C.fillStyle = B.foe ? FOE.bg : '#0c0916'; const wide = R(cw * i), x0 = B.foe ? cw - wide : 0; C.fillRect(x0, y - R(hh * .72), wide, R(hh * 1.44)); C.globalAlpha = o; C.fillStyle = md; C.fillRect(x0, y - R(hh * .72) - st, wide, st); C.fillRect(x0, y + R(hh * .72), wide, st); C.fillStyle = dk; for (let q = 0; q < 26; q++) { const w = R(cw * (.05 + rnd(q) * .16)), X = ((rnd(q + 40) * cw * 1.3 + (this.calm ? 0 : k * cw * (.7 + rnd(q + 9))) * (B.foe ? -1 : 1)) % (cw * 1.3) + cw * 1.3) % (cw * 1.3) - cw * .15; C.fillRect(R(X), y - R(hh * .62) + R(rnd(q + 80) * hh * 1.2 / st) * st, w, st); }
     const off = (1 - i) * cw * .3 * (B.foe ? 1 : -1), z = U * (1 + (1 - i) * .5); this.text(B.s, mid + off + U, y + U, z, dk, { a: o, edge: dk }); this.text(B.s, mid + off, y, z, lt, { a: o, edge: B.foe ? FOE.edge : '#1a0f14', auto: B.auto }); if (B.foe) this.tag(C, B.who || '对手', mid, y - R(hh * .72) - st, o * i); else if (B.who) this.text(B.who, mid, y - R(hh * .72) - this.u * 9, this.u, md, { a: o * i });
   }

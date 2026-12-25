@@ -6,7 +6,7 @@ import json, os, re, shutil, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import cli, disk, find, ticket
+import cli, disk, find, own, ticket
 
 say = lambda t='': print(t, flush=True)
 
@@ -115,7 +115,7 @@ def put_in(src, DIR):
 def again(o, DIR):
     """已经装过：换成这一版，别的都不动。"""
     import update
-    old, conf = disk.now(DIR), cli.get('conf')
+    own.settle(DIR); old, conf = disk.now(DIR), cli.get('conf')
     with open(os.path.join(o['src'], 'VERSION')) as f: v = f.read().strip()
     if update.when(v) > update.when(old) or not os.path.exists(os.path.join(DIR, 'now/app/guard.py')):
         put_in(o['src'], DIR)
@@ -130,7 +130,16 @@ def again(o, DIR):
         if x is None: cli.die(cli.public_text(k) + '\n没有加入：要你点头才行。把那一行最后的 bash 换成 bash -s -- --yes 再运行一次。')
         if x: cli.enter(k)
         else: say('没有加入，别的照旧。')
-    finish(o, conf); say(); cli.start([])
+    cli.guarding() or cli.launch(); rise(DIR); finish(o, conf); say(); cli.start([])
+
+
+def rise(DIR):
+    """等画面起来。系统的 Python 起不来就换自带的，再试一次。"""
+    if cli.ready(30): return True
+    if own.mine(DIR): return False
+    say('系统的 Python 打不开画面程序，换自带的再试一次……')
+    if not own.pick(os.path.join(DIR, 'now'), DIR, 'own'): return False
+    sys.executable = own.python(DIR); cli.halt(); cli.launch(); return bool(cli.ready(30))
 
 
 def finish(o, conf):
@@ -156,7 +165,7 @@ def main(args):
     if not root and not asked and not os.path.exists(os.path.join(up, 'now')) and not os.environ.get('PMXKX_NOROOT') and shutil.which('sudo') and (cli.quietly('sudo', '-n', 'true') or subprocess.CompletedProcess([], 1)).returncode == 0:
         keep = ['%s=%s' % (k, os.environ[k]) for k in ('SSH_CONNECTION',) if k in os.environ] + ['PMXKX_USER=' + cli.ssh()['user'], 'HOME=' + os.path.expanduser('~')]
         sys.stdout.flush(); sys.exit(subprocess.run(['sudo', '-n', 'env'] + keep + (['PMXKX_PASS=-'] if k else []) + [sys.executable, '-I', '-B', os.path.abspath(__file__)] + args, **({'input': raw.encode() + b'\n'} if k else {})).returncode)
-    if not root and os.path.isdir('/opt/pmxkx-view/v') and not asked and not os.path.exists(os.path.join(up, 'now')): cli.die('这台服务器上已经用管理员身份装过了，输入 pmxkx-view 就能看网址。')
+    if not root and os.path.isdir('/opt/pmxkx-view/v') and not asked and not os.path.exists(os.path.join(up, 'now')): cli.die('这台服务器上已经用管理员身份装过了，你的角色也算在里面，不用再装。\n还没有看到你的角色，就让 TA 退出游戏，再登录一次。')
     DIR = cli.DIR = mine; os.environ['PMXKX_DIR'] = DIR; flat = next((d for d in (DIR,) + (() if asked else (up,)) if os.path.exists(os.path.join(d, 'app/cli.py'))), None)
     if os.path.exists(os.path.join(DIR, 'now')) and cli.get('conf'): return again(o, DIR)
     if os.path.isdir(DIR) and os.listdir(DIR) and flat != DIR and not os.path.isdir(os.path.join(DIR, 'v')): cli.die('%s 已经存在，但不是这个程序装的，没有动它。先把它移走再装。' % DIR)
@@ -172,8 +181,7 @@ def main(args):
         if os.path.islink(old) and not os.path.exists(old): disk.drop(old)
     say('\n正在装，要一两分钟……')
     v = put_in(o['src'], DIR); disk.flip(DIR, v)
-    with open(os.path.join(DIR, 'python'), 'w') as f: f.write(sys.executable + '\n')
-    os.chmod(os.path.join(DIR, 'python'), 0o644)
+    own.settle(DIR)
     port = o['port'] or free(5678, '127.0.0.1', 10000 // 4); listen = [[port, main[0], main[1]]]; web = o['web'] or free(8760, '0.0.0.0', 1, (port,))
     if how == 'script':
         for a in dict.fromkeys(r[2:] for r in rows):
@@ -191,7 +199,7 @@ def main(args):
         missed = why = tunnel.fetch(DIR, conf.get('cf'))
         if why: conf['share'] = 'open'; cli.put('conf', conf); disk.note(DIR, '看画面的网址：' + why)
     boots = cli.boot(); cli.launch()
-    if not cli.ready(30): cli.die('这台服务器暂时装不了：画面程序打不开。游戏不受影响，照常玩。\n' + cli.trouble() + '修好的新版出来以后会自己换上，不用卸载。换好后把安装那一行再粘贴一次。\n运行记录在 %s' % cli.at('log.txt'))
+    if not rise(DIR): cli.die('这台服务器暂时装不了：画面程序打不开。游戏不受影响，照常玩。\n' + cli.trouble() + '修好的新版出来以后会自己换上，不用卸载。换好后把安装那一行再粘贴一次。\n运行记录在 %s' % cli.at('log.txt'))
     if how == 'route':                                        # 规则加不上，退到改脚本
         for _ in range(60):
             if (cli.get('guard') or {}).get('on'): break
@@ -212,7 +220,7 @@ def main(args):
     if conf['share'] == 'open': say('\n自动网址在这台服务器上用不了，要自己放行一次（只做一次）：\n\n%s\n\n做完用手机或电脑打开这个网址：\n\n  %s\n%s\n这种办法没有加密。\n不想放行的话，过一小时输入 pmxkx-view link ，再试一次自动网址，有时只是对方一时忙。\n两样都不行就输入 pmxkx-view local ，用自己电脑上的命令行看。' % (cli.door(conf), url, first))
     elif conf['share'] == 'local': say('\n' + first + '\n  ' + url)
     elif url: say('\n装好了。做完最后一步，用手机或电脑打开这个网址：\n\n  ' + url + ('\n\n点角色名字旁边的“换人”，在“朋友的”下面找你的角色。' if cli.site(conf, cli.get('guard')) else ''))
-    else: say('\n装好了，但网址还没有通，会一直自动重试。过一会儿输入 pmxkx-view 看。')
+    else: say('\n程序装上了，但还没有连通，看不到画面，会一直自动重试。过几分钟输入 pmxkx-view 看。')
     if missed: import tunnel; say('\n自动网址要用的程序%s，每小时会自动再试。\n' % missed + tunnel.by_hand())
     if how == 'manual': say('\n还差一步，在这台服务器上做：把客户端脚本里 #session 那一行的地址 %s 换成 127.0.0.1 ，后面的数字写 %d 。' % (main[0], port))
     say((cli.OPEN if cli.site(conf, cli.get('guard')) else '谁拿到这个网址都能看，别发到群里。') + '以后想再看网址，输入 %s' % ('pmxkx-view' if any(os.path.realpath(os.path.join(p, 'pmxkx-view')) == os.path.realpath(link) for p in os.environ.get('PATH', '').split(':')) else link))

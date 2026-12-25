@@ -11,7 +11,10 @@ from role import Role, Viewer
 VER = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # 装好后放在 v/版本号/app 里
 AGENT = 'pmxkx-view' + ('/' + VER if re.match(r'\d{12}-[0-9a-f]{8}\Z', VER) else '')
 GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+ASK, BURST = 10, 6                                            # 有人开着“只看战斗”时：每台平均多少秒最多报一次谁在打，最多攒几次
+BRIEF = {1: 60, 5: 300}                                      # 名单上的小字最多隔多久送一次；那边让放慢时跟着放慢
 ROLES, SMALL, BEAT, QUIET, GAP = 10, 200000, 25, 80, .4      # 最多送几个角色；一条最长多少字；多久报一次平安、多久没回音算断了、两条之间至少隔多久
+OWNER = re.compile('[\u4e00-\u9fffA-Za-z0-9]{1,8}\\Z')
 LONG, DAY = 4096, 21600                                       # 收到的一条最长多少；最久隔多久再试
 STOP = ('code', 'blocked', 'paused', 'full')                  # 对方说清楚了不让进，马上再试也没用
 
@@ -34,15 +37,15 @@ def whole(x, a, b): return type(x) is int and a <= x <= b
 
 
 def order(text):
-    """对方唯一能说的那句话。→ ({几号: (要不要滚屏, 第几次)}, 几秒发一次)；差一点都不认，返回 None。"""
+    """对方唯一能说的那句话。→ ({几号: (要不要滚屏, 第几次)}, 几秒发一次)；有人在看“只看战斗”时多一项：第几次要；差一点都不认，返回 None。"""
     try: m = json.loads(text)
     except (ValueError, RecursionError): return None
-    if type(m) is not dict or set(m) != {'see', 'pace'} or type(m['see']) is not list or len(m['see']) > ROLES or type(m['pace']) is not int or m['pace'] not in (1, 5): return None
+    if type(m) is not dict or set(m) - {'fights'} != {'see', 'pace'} or not whole(m.get('fights', 0), 0, 1 << 53) or type(m['see']) is not list or len(m['see']) > ROLES or type(m['pace']) is not int or m['pace'] not in (1, 5): return None
     out = {}
     for x in m['see']:
         if type(x) is not list or len(x) != 3 or not (whole(x[0], 1, 999999) and whole(x[1], 1, 2) and whole(x[2], 0, 1 << 53)) or x[0] in out: return None
         out[x[0]] = (x[1] == 2, x[2])
-    return out, m['pace']
+    return (out, m['pace'], m['fights']) if 'fights' in m else (out, m['pace'])
 
 
 DIGIT, UNIT = {c: i for i, c in enumerate('零一二三四五六七八九')}, {'十': 10, '百': 100}
@@ -85,11 +88,11 @@ class Refused(Exception):
 class Push:
     def __init__(self, hub, stat):
         self.hub, self.stat, self.conf, self.job = hub, stat, None, None
-        self.state, self.eyes, self.pace, self.roles, self.wake = 'off', {}, 1, None, None      # eyes：几号 → [替那边收着的一份, 上次给整份是第几次, 现在要第几次]
+        self.state, self.eyes, self.pace, self.roles, self.wake, self.told, self.due = 'off', {}, 1, None, None, None, 0; self.asked, self.duels, self.left = 0, None, [BURST, 0.0]          # eyes：几号 → [替那边收着的一份, 上次给整份是第几次, 现在要第几次]
 
     # ---- 开和关 ----
     def set(self, conf):
-        """conf 是 {site, code, own}；None 就是没有加入。"""
+        """conf 是 {site, code, own}，owner 是主人自己填的称呼，可以没有；None 就是没有加入。"""
         if not (isinstance(conf, dict) and all(conf.get(k) and isinstance(conf[k], str) for k in ('site', 'code', 'own'))): conf = None
         if conf == self.conf: return
         self.conf = conf; self.state = 'wait' if conf else 'off'; self.close()
@@ -113,7 +116,7 @@ class Push:
         try:
             if lines is None: lines = list(was.lines) + was.pend if was else []
             r = Role(Cleaner(int(c.id[1:]), None, c.world))
-            if was: r.viewers, r.veil = was.viewers, was.veil
+            if was: r.viewers, r.veil, r.woe = was.viewers, was.veil, was.woe
             r.lines += lines; r.veil.cut = r.veil.cut or cut; r.take({'type': 'snapshot', 'data': copy.deepcopy(c.p.snapshot())}); r.cast(r.recent(), True); c.pub = r
         except Exception: self.stat['errors'] += 1         # 这一份建不出来就先不对外，朋友自己看的画面和游戏照常
 
@@ -144,10 +147,35 @@ class Push:
         v = self.eyes.pop(n)[0]
         for c in self.hub.chars.values(): c.pub and c.pub.viewers.discard(v)
 
+    def brief(self, c):
+        try: return c.pub.brief()
+        except Exception: self.stat['errors'] += 1; return {}
+
+    def fights(self, now):
+        """有人开着“只看战斗”：这台机器现在全部在打的，变了才说，说得太勤就等一等。"""
+        l = []
+        for n in sorted(now):
+            try: f = now[n].pub.fight()
+            except Exception: self.stat['errors'] += 1; f = None
+            if f: l.append([n, f])
+        what, at = [self.asked] + [[n, {k: v // 20 if k in ('hp', 'hurt') else v for k, v in f.items() if k not in ('for', 'left')}] for n, f in l], time.monotonic()      # 气血掉一大截才算变了
+        if what == self.duels: return []
+        self.left = [min(BURST, self.left[0] + (at - self.left[1]) / ASK / self.pace), at]
+        if self.left[0] < 1: return []
+        self.left[0] -= 1; self.duels = what; return [{'f': l}]
+
     def batch(self):
         """这一阵要发的几条。"""
         out, now = [], self.mine(); roles = [[n, now[n].name, bool(now[n].live), traits(now[n].p.s, now[n].name)] for n in sorted(now)]; dumps = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
-        if roles != self.roles: self.roles = roles; out.append(dumps({'roles': roles}))
+        # 谁在线变了马上送；只有在哪、在干什么变了，攒够时间才送，名单不值得更勤
+        at = time.monotonic()
+        if roles != self.roles or at >= self.due:
+            told = [self.brief(now[n]) for n in sorted(now)]
+            if roles != self.roles or told != self.told:
+                self.due = at + (BRIEF[self.pace] if any(told) else 5); self.roles, self.told = roles, told; own = (self.conf or {}).get('owner')
+                out.append(dumps(dict({'roles': [r + [b] if b else r for r, b in zip(roles, told)]}, **({'owner': own} if isinstance(own, str) and OWNER.match(own) else {}))))
+            else: self.due = at + 5
+        if self.asked: out += map(dumps, self.fights(now))
         parts = []
         for n, e in list(self.eyes.items()):
             c, v = now.get(n), e[0]
@@ -186,12 +214,12 @@ class Push:
     async def once(self, conf):
         host, port, tls = conf['site'], 443, True; to = re.match(r'http://(127\.0\.0\.1):(\d+)\Z', conf.get('to') or '')      # to 只在测试时用，而且只能是本机
         if to: host, port, tls = to.group(1), int(to.group(2)), False
-        more = {'ssl': ssl.create_default_context(), 'server_hostname': host} if tls else {}; dial = lambda family: asyncio.wait_for(asyncio.open_connection(host, port, limit=16384, family=family, **more), 30)
+        more = {'ssl': own.tls(), 'server_hostname': host} if tls else {}; dial = lambda family: asyncio.wait_for(asyncio.open_connection(host, port, limit=16384, family=family, **more), 30)
         try: r, w = await dial(socket.AF_INET)                 # 有的服务器有 IPv6 地址却不通，先走 IPv4
         except ssl.SSLError: raise
         except (OSError, asyncio.TimeoutError): r, w = await dial(socket.AF_UNSPEC)
         try:
-            await self.greet(r, w, conf); self.state, self.roles, self.pace, self.wake, self.heard = 'on', None, 1, asyncio.Event(), time.monotonic()
+            await self.greet(r, w, conf); self.state, self.roles, self.pace, self.wake, self.heard, self.asked, self.duels = 'on', None, 1, asyncio.Event(), time.monotonic(), 0, None
             jobs = [asyncio.ensure_future(f) for f in (self.recv(r, w), self.send(w))]
             try:
                 done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
@@ -203,7 +231,7 @@ class Push:
 
     async def greet(self, r, w, conf):
         key = base64.b64encode(os.urandom(16)).decode()
-        w.write(('GET /friends/push HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\nAuthorization: Bearer %s\r\nX-Machine: %s\r\nUser-Agent: %s\r\n\r\n' % (conf['site'], key, conf['code'], conf['own'], AGENT)).encode())
+        w.write(('GET /friends/push HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\nAuthorization: Bearer %s\r\nX-Machine: %s\r\nX-Can: fights\r\nUser-Agent: %s\r\n\r\n' % (conf['site'], key, conf['code'], conf['own'], AGENT)).encode())
         rows = (await asyncio.wait_for(r.readuntil(b'\r\n\r\n'), 30)).decode('latin-1').split('\r\n'); status = int(rows[0].split(' ')[1]); h = {k.strip().lower(): v.strip() for k, v in (x.split(':', 1) for x in rows[1:] if ':' in x)}
         if status == 101:
             if h.get('sec-websocket-accept') != accept(key): raise ValueError
@@ -231,7 +259,7 @@ class Push:
             if op != 1 or d == b'pong': continue
             try: m = order(d.decode())
             except UnicodeError: m = None
-            if m: self.look(m[0]); self.pace = m[1]; self.wake.set()
+            if m: self.look(m[0]); self.pace, self.asked = m[1], m[2] if len(m) > 2 else 0; self.wake.set()
 
     async def send(self, w):
         beat = time.monotonic()

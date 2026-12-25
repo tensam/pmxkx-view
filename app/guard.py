@@ -16,7 +16,7 @@ TICK, BEAT, TRIAL, STEADY = .5, 5, 60, 12          # 秒：看一轮、续一次
 
 def check():
     """新版的自检：每个模块都装得上，画面开得起来。"""
-    import viewer, cli, find, key, push, relay, route, setup, tap, ticket, tunnel, update      # viewer 打头：它把 parser 装好，过滤那几个模块才装得上
+    import viewer, cli, find, key, own, push, relay, route, setup, tap, ticket, tunnel, update      # viewer 打头：它把 parser 装好，过滤那几个模块才装得上
     assert key.N.bit_length() == 3072 and viewer.LOGIN % '' and disk; viewer.run(viewer.check()); return 0
 
 
@@ -174,7 +174,8 @@ class Guard:
 
     def exec_now(self):
         """换成 now 指着的那版看护：进程号和锁都不变。"""
-        os.set_inheritable(self.fd, True); os.execv(sys.executable, [sys.executable, '-I', '-B', os.path.join(self.dir, 'now/app/guard.py'), self.dir, str(self.fd)])
+        import own
+        p = own.python(self.dir); os.set_inheritable(self.fd, True); os.execv(p, [p, '-I', '-B', os.path.join(self.dir, 'now/app/guard.py'), self.dir, str(self.fd)])
 
     def switch(self):
         """新版已经放好：转发没变就直接换（连接不断）；变了就等到没有人在线。"""

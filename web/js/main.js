@@ -46,8 +46,8 @@ function take(m) {
 }
 // 角落里的版本号，和新版本在等什么
 function kitNote(k) { let n = $('#kit'); if (!n) document.body.append(n = el('p', { id: 'kit' })); n.textContent = [k.say, k.version && '版本 ' + k.version].filter(Boolean).join('　'); }
-let toastT; function toast(t, ok) { const n = $('#net'); clearTimeout(toastT); n.textContent = t || ''; n.hidden = !t; n.classList.toggle('ok', !!ok); if (ok) toastT = setTimeout(() => { n.hidden = true; }, 3000); }
-app.toast = toast;
+let toastT; function toast(t, ok, secs = ok && 3) { const n = $('#net'); clearTimeout(toastT); n.textContent = t || ''; n.hidden = !t; n.classList.toggle('ok', !!ok); if (secs) toastT = setTimeout(() => { n.hidden = true; }, secs * 1000); }
+app.toast = toast; app.busy = () => !!(panels && panels.open) || !$('#chars').hidden; app.redraw = () => { dirty = true; };
 let retry; function link() {
   clearTimeout(retry); if (app.ws) { app.ws.onclose = null; app.ws.close(); }
   const w = app.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/stream?c=${app.char}`);
@@ -58,7 +58,7 @@ let retry; function link() {
 app.screen = on => { app.wantScreen = on; if (app.ws && app.ws.readyState === 1) app.ws.send(JSON.stringify({ type: 'screen', on })); };
 app.raw = on => { app.wantRaw = on; if (app.ws && app.ws.readyState === 1) app.ws.send(JSON.stringify({ type: 'raw', on })); };
 app.control = async (action, id = app.char, extra = {}) => { try { await api('/control?c=' + id, { body: { action, ...extra } }); toast('已发出', true); } catch (e) { toast(e.message); toastT = setTimeout(() => toast(''), 6000); } };
-app.pick = id => { app.char = id; try { localStorage.setItem('char', id); } catch { /* 无痕模式 */ } const k = panels.open; panels.close(true); app.s = null; link(); if (k && k !== 'team') return; };
+app.pick = (id, auto) => { app.char = id; if (!auto) try { localStorage.setItem('char', id); } catch { /* 无痕模式 */ } if (!auto && app.chose) app.chose(); const k = panels.open; panels.close(true); app.s = null; link(); if (k && k !== 'team') return; };
 
 // 网关换了版本，网页也跟着换，免得新旧混用。正开着面板时不打断。
 function newer(b) { if (!b) return false; app.build ||= b; if (b === app.build) return false; if (panels && panels.open) { app.stale = true; return false; } location.reload(); return true; }
@@ -88,7 +88,7 @@ const onStage = () => stage.pend && stage.room && stage.room.name ? { ...app.s, 
 function tick(now) {
   if (document.hidden) return void (looping = false); requestAnimationFrame(tick); if (app.stale && !panels.open) return void location.reload(); stage.frame(now);
   if (seen !== stage.room) { seen = stage.room; dirty = true; }
-  if (app.s && (dirty || now - lastMin > 5000)) { lastMin = now; dirty = false; const m = $('#mini'); hud.render(onStage(), { minutes: stage.minutes(), trail: app.trail, size: m.clientWidth + 'x' + m.clientHeight }); const low = q => { const b = $(q).getBoundingClientRect(); return b.height ? b.bottom : 0; }; stage.blocks = ['#hero', '#foe', '#where', '#when', '#mini', '#tabs', '#ctl', '#feed'].map(q => $(q).getBoundingClientRect()).filter(b => b.width && b.height && b.top < stage.cv.clientHeight).map(b => [b.left, b.top, b.right, b.bottom]); stage.inset = low('#foe'); stage.side = innerWidth <= 640 && innerHeight > innerWidth ? m.getBoundingClientRect().left : 0; hud.control(app.s.conn || {}, app.s.linked !== false, (a, n) => { n.disabled = true; app.control(a, app.char, a === 'connect' ? { run: true } : {}).finally(() => { n.disabled = false; }); }); }
+  if (app.s && (dirty || now - lastMin > 5000)) { lastMin = now; dirty = false; const m = $('#mini'); hud.render(onStage(), { minutes: stage.minutes(), trail: app.trail, size: m.clientWidth + 'x' + m.clientHeight }); const low = q => { const b = $(q).getBoundingClientRect(); return b.height ? b.bottom : 0; }; stage.blocks = ['#hero', '#foe', '#where', '#when', '#mini', '#tabs', '#ctl', '#feed', '#only', '#duel'].map($).filter(Boolean).map(n => n.getBoundingClientRect()).filter(b => b.width && b.height && b.top < stage.cv.clientHeight).map(b => [b.left, b.top, b.right, b.bottom]); stage.inset = low('#foe'); stage.side = innerWidth <= 640 && innerHeight > innerWidth ? m.getBoundingClientRect().left : 0; hud.control(app.s.conn || {}, app.s.linked !== false, (a, n) => { n.disabled = true; app.control(a, app.char, a === 'connect' ? { run: true } : {}).finally(() => { n.disabled = false; }); }); }
 }
 let looping = true; requestAnimationFrame(tick);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !looping) { looping = true; if (app.s) stage.snapshot(app.s); dirty = true; requestAnimationFrame(tick); } });

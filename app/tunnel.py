@@ -5,7 +5,7 @@
 """
 import hashlib, io, json, os, platform, pwd, re, signal, socket, subprocess, tarfile, time, urllib.error, urllib.request
 
-import disk
+import disk, own
 
 VER = '2026.12.2'
 SUMS = {'amd64': 'a260a36f2ca67f64f71c8cdfda0e1c7a5c8bc32c6da0bb186f4a3e4481a11ac9', 'arm64': '4965447dd47f3a30d3a98cc6b2f17e3bdacf2576d7a987a934b38986397caa33'}
@@ -27,7 +27,7 @@ def grab(url, most, total, slow=40000, tick=None):
     """下载到内存。有总时限，太慢也算失败，不会一直挂着。"""
     if not re.match(r'https://|http://127\.0\.0\.1[:/]', url): raise Bad('网址不对')
     out, t = bytearray(), time.monotonic()
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'pmxkx-view'}), timeout=8) as r:      # 连不上的 8 秒就换下一个来源；连上以后慢一点可以等
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'pmxkx-view'}), timeout=8, context=own.tls()) as r:      # 连不上的 8 秒就换下一个来源；连上以后慢一点可以等
         try: r.fp.raw._sock.settimeout(20)
         except AttributeError: pass
         full = int(r.headers.get('Content-Length') or 0)
@@ -232,6 +232,6 @@ class Tunnel:
     def outside(self):
         """从外面绕一圈打开自己的网址。False：确定不通；None：说不准（多半是本机查不到名字）。"""
         try:
-            with urllib.request.urlopen(urllib.request.Request('https://%s/login' % self.host, headers={'User-Agent': 'pmxkx-view'}), timeout=15) as r: return r.status == 200
+            with urllib.request.urlopen(urllib.request.Request('https://%s/login' % self.host, headers={'User-Agent': 'pmxkx-view'}), timeout=15, context=own.tls()) as r: return r.status == 200
         except urllib.error.HTTPError as e: return False if e.code in (502, 530, 404) else None
         except (OSError, ValueError): return None

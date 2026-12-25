@@ -3,9 +3,9 @@
 只认带签名的说明 latest.json：签名用的私钥只在作者电脑上，公钥（key.py）随第一次安装放进来。
 库被人改掉也装不进来，最多是收不到新版。只收比现在新的版本，两次都站不住的版本不再装。
 """
-import hashlib, io, json, os, re, shutil, subprocess, sys, tarfile
+import hashlib, io, json, os, re, shutil, tarfile
 
-import disk, key
+import disk, key, own
 from tunnel import Bad, grab
 
 SOURCES = ('https://pmxkx.com/get', 'https://raw.githubusercontent.com/tensam/pmxkx-view/main', 'https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main')
@@ -53,10 +53,9 @@ def place(dir, src, ver):
     os.sync(); return to
 
 
-def selfcheck(root):
-    """用新版自己的代码试装一遍每个模块。"""
-    try: return subprocess.run([sys.executable, '-I', '-B', os.path.join(root, 'app/guard.py'), '--check'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, cwd='/').returncode == 0
-    except (OSError, subprocess.SubprocessError): return False
+def selfcheck(root, dir, base=None):
+    """用新版自己的代码试开一遍；现在的 Python 不行就换一个行的。"""
+    return bool(own.pick(root, dir, 'auto', base if base and base.startswith('http://127.') else None))
 
 
 def look(dir, sources=None):
@@ -71,7 +70,7 @@ def look(dir, sources=None):
     if when(v) <= when(now): return 'same', now
     if bad.get(v, 0) >= 2: return 'bad', v
     tmp = os.path.join(dir, 'v/.new'); shutil.rmtree(tmp, True)
-    if os.path.isdir(os.path.join(dir, 'v', v)) and selfcheck(os.path.join(dir, 'v', v)): return 'new', v       # 上次下好了还没换
+    if os.path.isdir(os.path.join(dir, 'v', v)) and selfcheck(os.path.join(dir, 'v', v), dir, u): return 'new', v       # 上次下好了还没换
     for x in [u] + [x for x in urls if x != u]:
         try: d = grab('%s/dist/pmxkx-view-%s.tar.gz' % (x, v), b['size'], 1800, 1000)
         except (OSError, ValueError, Bad): why = '没下载完'; continue
@@ -79,7 +78,7 @@ def look(dir, sources=None):
         try:
             os.makedirs(tmp); unpack(d, tmp)
             with open(os.path.join(tmp, 'VERSION')) as f: ok = f.read().strip() == v
-            if not ok or not selfcheck(tmp): raise Bad('自检没过')
+            if not ok or not selfcheck(tmp, dir, u): raise Bad('自检没过')
             place(dir, tmp, v); return 'new', v
         except (OSError, ValueError, Bad, tarfile.TarError) as e:
             shutil.rmtree(tmp, True)
@@ -92,3 +91,4 @@ def tidy(dir, *keep):
     """旧版本留着正在用的和上一个，其余删掉。"""
     for v in os.listdir(os.path.join(dir, 'v')):
         if v not in keep: shutil.rmtree(os.path.join(dir, 'v', v), True)
+    own.tidy(dir)

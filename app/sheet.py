@@ -13,7 +13,8 @@ def _or(a, b):
         return c
     return a | b
 import json, os, re
-GROUPS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'skill_groups.json'), encoding='utf8'))
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'skill_groups.json'), encoding='utf8') as _f:
+    GROUPS = json.load(_f)
 OTHER = '没有分类'
 ORDER = list(dict.fromkeys((g for x in GROUPS.values() for g in x['in']))) + [OTHER]
 COMMON = {'基本武技', '基本知识', '吐纳心法'}

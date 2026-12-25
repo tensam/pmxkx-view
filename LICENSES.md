@@ -10,4 +10,6 @@
 
 程序没有用任何第三方代码库，只用 Python 自带的标准库。
 
+系统的 Python 用不了时，会另外下载一份独立的 CPython 3.12.16，来自 python-build-standalone，删掉了用不到的部分。它不在这个库里，可以再分发。CPython 按 PSF 许可，里面还带着 OpenSSL、zlib、bzip2、libffi、liblzma、libuuid、mpdecimal、expat，各自的许可原文都在下载包的 `licenses/` 里。
+
 程序代码的许可：**待定**，由作者以后补上。
