@@ -9,7 +9,7 @@ import os, sys
 HERE = os.path.dirname(os.path.realpath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import disk
-import hashlib, hmac, json, random, signal, socket, subprocess, threading, time, urllib.request
+import hashlib, hmac, json, random, signal, socket, subprocess, threading, time
 
 TICK, BEAT, TRIAL, STEADY = .5, 5, 60, 12          # 秒：看一轮、续一次、新版最多试多久、连续正常多久算站稳
 
@@ -120,9 +120,9 @@ class Guard:
 
     def pushing(self, at):
         """问画面程序：送出去了没有。→ on 通了；code、blocked、paused、full 是那边说不行；其余是暂时没通。"""
+        import tunnel
         code = str(self.conf.get('code')); key = hmac.new(code.encode(), b'pmxkx-view', hashlib.sha256).hexdigest()
-        try:
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request('http://127.0.0.1:%d/api/v1/push' % self.conf['web'], headers={'Cookie': 'view_key=' + key}), timeout=3) as r: d = json.loads(r.read(4096).decode()); x = d.get('state') if d.get('at') == at else 'wait'      # 刚改过、它还没收到
+        try: d = tunnel.local(self.conf['web'], '/api/v1/push', Cookie='view_key=' + key); x = d.get('state') if d.get('at') == at else 'wait'      # 刚改过、它还没收到
         except (OSError, ValueError, AttributeError): return 'net'
         return x if x in ('on', 'wait', 'net', 'cert', 'same', 'code', 'blocked', 'paused', 'full') else 'net'
 

@@ -3,7 +3,7 @@
 它只通到只读的画面网页。程序从 Cloudflare 官方下载，版本和校验值写死在这里，对不上就不用。
 用一份空设置启动，不读、不改机器上已有的 cloudflared 设置。独立进程：看护重启、升级都不影响它，网址不变。
 """
-import hashlib, io, json, os, platform, pwd, re, signal, socket, subprocess, tarfile, time, urllib.error, urllib.request
+import hashlib, http.client, io, json, os, platform, pwd, re, signal, socket, subprocess, tarfile, time, urllib.error, urllib.request
 
 import disk, own
 
@@ -21,6 +21,17 @@ class Bad(Exception): pass
 def folder(dir): p = os.path.join(dir, 'bin'); os.makedirs(p, exist_ok=True); os.chmod(p, 0o755)
 def arch(): return ARCH.get(platform.machine())
 def program(dir): a = arch(); return a and os.path.join(dir, 'bin', 'cloudflared-' + SUMS[a][:8])
+
+
+def local(port, path, **head):
+    """问本机的程序要一份 JSON。隔两秒就问一次，所以用最简单的连法：build_opener 每次都要读一遍系统证书，还要等回收，内存会一路涨。"""
+    c = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+    try:
+        c.request('GET', path, headers=head); r = c.getresponse(); b = r.read(4096)
+        if r.status != 200: raise OSError(r.status, path)
+        return json.loads(b.decode())
+    except http.client.HTTPException as e: raise OSError(type(e).__name__)
+    finally: c.close()
 
 
 def grab(url, most, total, slow=40000, tick=None):
@@ -177,8 +188,7 @@ class Tunnel:
 
     def alive(self): reap(self.d.get('pid')); return bool(self.d.get('pid')) and born(self.d['pid']) == self.d.get('born')
 
-    def ask(self, path):
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:%d%s' % (self.d['metrics'], path), timeout=3) as r: return json.loads(r.read(4096).decode())
+    def ask(self, path): return local(self.d['metrics'], path)
 
     def open(self, port, program=None):
         """起一个新的。等它给出网址是后面 step 的事。"""
