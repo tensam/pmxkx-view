@@ -1,4 +1,5 @@
 // 音效：默认不出声，按钮点开才下载、才响，选择记在浏览器里。舞台演到哪一下就叫一声 hear，配什么声音看 pick。
+// 招名喊声在 assets/voice/（tools/voice_pack.py 合成），喊到哪条才下载哪条；没有的招只显示文字。
 // 声音在 assets/sfx.mp3（一段段接在一起，sfx.json 记起止），由 tools/pack_sounds.py 打包。风声雨声是现场合成的，不占下载。
 import { el } from './dom.js';
 const ROOT = new URL('../assets/', import.meta.url).href, KEY = 'pmx.sound', MOST = 12;
@@ -35,9 +36,14 @@ export class Pace {
 const ICON = on => `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M1 6h3v4H1zM4 5h1v6H4zM5 4h1v8H5zM6 3h1v10H6zM7 2h1v12H7z${on ? 'M10 6h1v4h-1zM12 4h1v8h-1zM14 2h1v12h-1z' : 'M10 5h1v1h-1zM11 6h1v1h-1zM12 7h1v2h-1zM11 9h1v1h-1zM10 10h1v1h-1zM13 6h1v1h-1zM14 5h1v1h-1zM13 9h1v1h-1zM14 10h1v1h-1z'}"/></svg>`;
 const APPLE = /iPhone|iPad|iPod/.test(globalThis.navigator?.userAgent || '') || globalThis.navigator?.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
 
+// 谁用哪个嗓子：女子 eve；男子按名字固定分 rex、leo
+export const voiceOf = (who, female) => female ? 'e' : [...String(who)].reduce((n, c) => n + c.codePointAt(0), 0) % 2 ? 'l' : 'r';
+export const voiceFile = (name, v) => `voice/${{ r: 'rex', l: 'leo', e: 'eve' }[v]}/${[...name].map(c => c.codePointAt(0).toString(16)).join('-')}.mp3`;
+const LATE = 1.2, CRIES = 3;      // 下载太慢就不喊了；同时最多几个人喊
+
 export class Sound {
   constructor(tell = () => {}) {
-    this.tell = tell; this.on = false; this.ctx = null; this.clips = null; this.pace = new Pace(); this.fast = false; this.scene = '';
+    this.tell = tell; this.on = false; this.ctx = null; this.clips = null; this.pace = new Pace(); this.fast = false; this.scene = ''; this.book = null; this.voices = new Map(); this.said = new Map(); this.crying = 0;
     try { this.on = localStorage.getItem(KEY) === '1'; } catch { /* 无痕窗口记不住 */ }
     this.btn = el('button', { id: 'sound', type: 'button', class: 'act', onclick: () => this.press() }); this.btn.hidden = !globalThis.AudioContext;
     // 浏览器要人碰一下才许出声；切出去、来电话之后也可能要再碰一下。按钮自己的点击由 press 管
@@ -85,6 +91,17 @@ export class Sound {
       s.buffer = buf; s.playbackRate.value = rate * (name === 'win' || name === 'lose' ? 1 : .94 + Math.random() * .12); g.gain.value = vol; s.connect(g); if (c.createStereoPanner) { end = c.createStereoPanner(); end.pan.value = Math.max(-1, Math.min(1, at)) * .6; g.connect(end); } end.connect(this.out);
       this.pace.busy++; s.onended = () => { this.pace.busy--; end.disconnect(); }; s.start(now + wait + late, from);
     }
+  }
+  async cry(name, who, female, at = 0) {
+    if (!this.on || !this.live || document.hidden) return;
+    const c = this.ctx, from = c.currentTime, v = voiceOf(who, female), key = who + '\n' + name; if (from - (this.said.get(key) ?? -99) < 2) return; this.said.set(key, from);
+    this.book ||= fetch(ROOT + 'voice/index.json').then(r => { if (!r.ok) throw 0; return r.json(); }).catch(() => (this.book = null, {}));
+    const book = await this.book; if (!Object.hasOwn(book, name) || !book[name].includes(v)) return;
+    const file = voiceFile(name, v); let got = this.voices.get(file);
+    if (!got) this.voices.set(file, got = fetch(ROOT + file).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(b => c.decodeAudioData(b)).catch(() => (this.voices.delete(file), null)));
+    const buf = await got; if (!buf || !this.on || !this.live || document.hidden || c.currentTime - from > LATE || this.crying >= CRIES) return;
+    const s = c.createBufferSource(), g = c.createGain(); let end = g; s.buffer = buf; g.gain.value = .95; s.connect(g); if (c.createStereoPanner) { end = c.createStereoPanner(); end.pan.value = Math.max(-1, Math.min(1, at)) * .5; g.connect(end); } end.connect(this.out);
+    this.crying++; s.onended = () => { this.crying--; end.disconnect(); }; s.start();
   }
   // 环境：屋里没有，野外一点风，下雨换成雨声；停着看就不出
   air(stage, going = true) {

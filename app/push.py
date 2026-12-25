@@ -7,6 +7,7 @@
 import asyncio, base64, copy, hashlib, json, os, random, re, socket, ssl, struct, time
 import own
 from clean import Cleaner
+from film import Films
 from role import Role, Viewer
 
 VER = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # 装好后放在 v/版本号/app 里
@@ -88,7 +89,7 @@ class Refused(Exception):
 
 class Push:
     def __init__(self, hub, stat):
-        self.hub, self.stat, self.conf, self.job = hub, stat, None, None
+        self.hub, self.stat, self.conf, self.job, self.films = hub, stat, None, None, Films(stat)
         self.state, self.eyes, self.pace, self.roles, self.wake, self.told, self.due = 'off', {}, 1, None, None, None, 0; self.asked, self.duels, self.left = 0, None, [BURST, 0.0]          # eyes：几号 → [替那边收着的一份, 上次给整份是第几次, 现在要第几次]
 
     # ---- 开和关 ----
@@ -97,6 +98,7 @@ class Push:
         if not (isinstance(conf, dict) and all(conf.get(k) and isinstance(conf[k], str) for k in ('site', 'code', 'own'))): conf = None
         if conf == self.conf: return
         self.conf = conf; self.state = 'wait' if conf else 'off'; self.close()
+        if not conf: self.films.clear()                    # 不公开了，没送的录像也不留
         for c in self.hub.chars.values(): self.fit(c, cut=True)
 
     def close(self):
@@ -220,7 +222,7 @@ class Push:
         except ssl.SSLError: raise
         except (OSError, asyncio.TimeoutError): r, w = await dial(socket.AF_UNSPEC)
         try:
-            await self.greet(r, w, conf); self.state, self.roles, self.pace, self.wake, self.heard, self.asked, self.duels = 'on', None, 1, asyncio.Event(), time.monotonic(), 0, None
+            await self.greet(r, w, conf); self.state, self.roles, self.pace, self.wake, self.heard, self.asked, self.duels = 'on', None, 1, asyncio.Event(), time.monotonic(), 0, None; self.films.fresh()
             jobs = [asyncio.ensure_future(f) for f in (self.recv(r, w), self.send(w))]
             try:
                 done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
@@ -257,6 +259,7 @@ class Push:
                 if code == 4001: raise Refused('same', 60)
                 raise Refused('paused' if code == 4010 else 'net', 90 if code in (4008, 4010) else 5)
             if op == 9: w.write(masked(10, d))
+            if op == 1 and d == b'pong': self.films.pong()
             if op != 1 or d == b'pong': continue
             try: m = order(d.decode())
             except UnicodeError: m = None
@@ -267,8 +270,10 @@ class Push:
         while True:
             self.wake.clear(); now = time.monotonic()
             if now - self.heard > QUIET: return
-            if now - beat > BEAT: beat = now; w.write(masked(1, b'ping'))
             for x in self.batch(): w.write(masked(1, x.encode('utf-8', 'replace')))
+            film = self.films.next()                          # 比武录像送完马上报一次平安，对方回了才算送到
+            if film: w.write(masked(1, json.dumps(film).encode()))
+            if film or now - beat > BEAT: beat = now; self.films.asked += 1; w.write(masked(1, b'ping'))
             await asyncio.wait_for(w.drain(), 30); await asyncio.sleep(GAP)
             try: await asyncio.wait_for(self.wake.wait(), self.pace - GAP)
             except asyncio.TimeoutError: pass

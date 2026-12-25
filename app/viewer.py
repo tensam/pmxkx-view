@@ -20,6 +20,7 @@ def load(name, file):
 
 
 _p = sys.modules['parser'] = load('game_parser', 'parser.py'); ANSI, IPV4, Parser = _p.ANSI, _p.IPV4, _p.Parser
+import film, duels
 from push import Push, accept, pack      # 里面也要用上一行装好的 parser；要在换成没权限的用户之前装完
 
 FRAME = struct.Struct('>IcI')
@@ -80,6 +81,7 @@ class Conn:
 
     def __init__(self, sid, hub):
         self.sid, self.hub, self.char, self.old, self.events = sid, hub, None, None, []
+        self.duel = duels.Own(film.bad)          # 正在台上打的那一场
         self.rows, self.keep = [], []            # 名字认准之前：这次连接给大家共用网页的滚屏、借用的角色原来的滚屏
         self.dec, self.tail, self.head, self.skip, self.timer = codecs.getincrementaldecoder('gb18030')('replace'), '', '', False, None
 
@@ -109,7 +111,7 @@ class Conn:
         r = {'s': plain(whole), 'by': 'game'}; c = self.char
         if r['s'].strip(): c.raw.append(r); c.push('raw', r, True)
         if c.pub:
-            l = self.hub.gate.line(c, PROMPT.sub('', whole), torn)
+            s = PROMPT.sub('', whole); l = self.hub.gate.line(c, s, torn); self.hub.gate.films.line(self.duel, c, s, bool(l))
             if self.events is not None: self.rows = (self.rows + l)[-200:]
 
     def event(self, e):
@@ -122,7 +124,7 @@ class Conn:
 
     def gap(self):
         if self.char and self.char.pub: self.char.pub.veil.cut = True
-        self.dec.reset(); self.tail = self.head = ''; self.skip = True
+        self.duel.drop(); self.dec.reset(); self.tail = self.head = ''; self.skip = True
 
     def close(self):
         if self.timer: self.timer.cancel()
@@ -134,14 +136,14 @@ class Hub:
 
     def save(self):
         """整份交给下一个画面进程：只走内存里的管道，不落盘。"""
-        def conn(k): b, f = k.dec.getstate(); return {'sid': k.sid, 'char': k.char and k.char.id, 'tail': k.tail, 'head': k.head, 'skip': k.skip, 'dec': [b.hex(), f], 'old': k.old, 'events': k.events}
-        return dumps({'n': self.n, 'chars': [c.save() for c in self.chars.values()], 'conns': [conn(k) for k in self.conns.values()]}).encode()
+        def conn(k): b, f = k.dec.getstate(); return {'sid': k.sid, 'char': k.char and k.char.id, 'tail': k.tail, 'head': k.head, 'skip': k.skip, 'dec': [b.hex(), f], 'old': k.old, 'events': k.events, 'duel': k.duel.b}
+        return dumps({'n': self.n, 'films': self.gate.films.save(), 'chars': [c.save() for c in self.chars.values()], 'conns': [conn(k) for k in self.conns.values()]}).encode()
 
     def back(self, d):
         for x in d.get('chars', ()): self.chars[x['id']] = c = Char(x['id'], self.gate).back(x); self.gate.fit(c, cut=True)
-        self.n = d.get('n', 0)
+        self.n = d.get('n', 0); self.gate.films.back(d.get('films'))
         for x in d.get('conns', ()):
-            k = self.conns[x['sid']] = Conn(x['sid'], self); k.char = self.chars.get(x['char']); k.tail, k.head, k.skip, k.old, k.events = x['tail'], x['head'], x['skip'], x['old'], x['events']; k.dec.setstate((bytes.fromhex(x['dec'][0]), x['dec'][1]))
+            k = self.conns[x['sid']] = Conn(x['sid'], self); k.char = self.chars.get(x['char']); k.tail, k.head, k.skip, k.old, k.events, k.duel.b = x['tail'], x['head'], x['skip'], x['old'], x['events'], x.get('duel'); k.dec.setstate((bytes.fromhex(x['dec'][0]), x['dec'][1]))
         self.own()
 
     def new(self): self.n += 1; c = self.chars['c%d' % self.n] = Char('c%d' % self.n, self.gate); self.gate.fit(c); return c

@@ -49,6 +49,21 @@ export class Fx {
     }
     if (e.also && i === 0) this.play(e.also, e.color, x1, d.y, t + fly * .7, last + .2, { size: z * .85, dir, mid: mid(d) });
   }
+  // 飞针走线：几根针带着红线弯着飞过去，线留一会儿，扎中处绣一个叉
+  stitch(a, d, t, big, calm) {
+    const dir = a.x < d.x ? 1 : -1, n = calm ? 2 : big ? 9 : 4, fly = .11, hold = big ? .55 : .32, seed = t * 53 | 0;
+    for (let i = 0; i < n; i++) { const t0 = t + i * (big ? .035 : .045), bow = (i % 2 ? 1 : -1) * (18 + rnd(i + seed) * (big ? 46 : 24)), sy = (rnd(i * 5 + seed) - .5) * 40, sx = (rnd(i * 9 + seed) - .5) * 18;
+      this.add(t0, fly + hold, (c, k) => {
+        const s = k * (fly + hold), head = clamp(s / fly, 0, 1), x0 = a.x + (a.ox || 0) + dir * 18, y0 = a.y + (a.oy || 0) - mid(a) - 4, x1 = d.x + (d.ox || 0) + sx, y1 = d.y - mid(d) + sy, mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + bow;
+        const at = q => [(1 - q) ** 2 * x0 + 2 * q * (1 - q) * mx + q * q * x1, (1 - q) ** 2 * y0 + 2 * q * (1 - q) * my + q * q * y1], len = Math.ceil((Math.abs(x1 - x0) + Math.abs(bow)) * 1.1);
+        c.globalAlpha = s > fly ? 1 - ((s - fly) / hold) ** 2 : 1;
+        for (let j = 0; j <= len * head; j++) { const [x, y] = at(j / len); c.fillStyle = '#7d0a24'; c.fillRect(R(x), R(y) + 1, 1, 1); c.fillStyle = j % 11 < 8 ? '#ff2f45' : '#ffd36a'; c.fillRect(R(x), R(y), big ? 2 : 1, 1); }
+        if (head < 1) { c.fillStyle = '#fff'; for (let j = 0; j < 9; j++) { const [x, y] = at(Math.min(1, head + j * .007)); c.fillRect(R(x), R(y), 2, j < 6 ? 2 : 1); } }
+        else { const g = s - fly < .09 ? 6 : 3; c.fillStyle = s - fly < .09 ? '#fff' : '#ff2f45'; for (let q = -g; q <= g; q++) { c.fillRect(R(x1) + q, R(y1) + q, 1, 1); c.fillRect(R(x1) + q, R(y1) - q, 1, 1); } }
+        c.globalAlpha = 1;
+      });
+    }
+  }
   // 打中
   impact(e, b, a, d, t, calm) {
     const dir = a.x < d.x ? 1 : -1, z = e.hitSize, x = d.x + (d.ox || 0) - dir * 4, y = d.y - mid(d), [lt, md] = colorsOf(e.color); this.play(e.hit, e.color, x, d.y, t, e.last + .1, { size: z, dir, mid: mid(d) });

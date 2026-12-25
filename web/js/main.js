@@ -49,7 +49,7 @@ function take(m) {
 // 角落里的版本号，和新版本在等什么
 function kitNote(k) { let n = $('#kit'); if (!n) document.body.append(n = el('p', { id: 'kit' })); n.textContent = [k.say, k.version && '版本 ' + k.version].filter(Boolean).join('　'); }
 let toastT; function toast(t, ok, secs = ok && 3) { const n = $('#net'); clearTimeout(toastT); n.textContent = t || ''; n.hidden = !t; n.classList.toggle('ok', !!ok); if (secs) toastT = setTimeout(() => { n.hidden = true; }, secs * 1000); }
-const sound = new Sound(t => toast(t, true, 5)); stage.hear = (...x) => sound.hear(...x); $('#tabs').prepend(sound.btn);
+const sound = new Sound(t => toast(t, true, 5)); stage.hear = (...x) => sound.hear(...x); stage.cry = (...x) => sound.cry(...x); $('#tabs').prepend(sound.btn);
 const drawer = app.drawer = new Drawer('#tabs');
 app.toast = toast; app.busy = () => drawer.up || !!(panels && panels.open) || !$('#chars').hidden; app.redraw = () => { dirty = true; };
 let retry; function link() {

@@ -20,7 +20,7 @@ export class Stage {
   constructor(cv, calm = false) {
     this.cv = cv; this.c = cv.getContext('2d'); this.calm = calm; this.fx = new Fx(); this.lo = canvas(8, 8); this.men = canvas(8, 8); this.old = canvas(8, 8); this.t = 0; this.real = 0; this.t0 = performance.now(); this.last = 0; this.hold = 0;
     this.hero = { key: 'me', x: 320, y: FOOT, tx: 320, ty: FOOT, face: 1, base: 'stand', dress: heroDress({}, {}), name: '' }; this.arms = {};
-    this.actors = new Map(); this.main = { queue: new Queue(), beat: null }; this.tracks = new Map(); this.by = {}; this.shouts = new Map(); this.sideAt = this.sideFrom = -99; this.grouped = false; this.scene = null; this.pend = null; this.trans = null; this.lastSwap = -9; this.lastRoom = -9; this.combat = false; this.foe = null; this.fade = null; this.extra = 0; this.named = {}; this.dual = {}; this.hear = null;
+    this.actors = new Map(); this.main = { queue: new Queue(), beat: null }; this.tracks = new Map(); this.by = {}; this.shouts = new Map(); this.sideAt = this.sideFrom = -99; this.grouped = false; this.scene = null; this.pend = null; this.trans = null; this.lastSwap = -9; this.lastRoom = -9; this.combat = false; this.foe = null; this.fade = null; this.extra = 0; this.named = {}; this.dual = {}; this.hear = null; this.cry = null;
     onLoad(() => { this.dirty = true; }); sheet('fx');   // 特效图先载好，免得第一招放空
     if (document.fonts) document.fonts.load('12px FusionPx', '江湖').then(() => { this.dirty = true; }).catch(() => {});
     this.resize(); new ResizeObserver(() => this.resize()).observe(cv);
@@ -44,10 +44,12 @@ export class Stage {
   // ---- 声音 ----
   // 演到了才出声：谁在听（sound.js）由外面接上。d 是哪一拍，a 是声音从谁身上来
   sing(what, a, d = {}, wait = 0) { if (this.hear && a) this.hear(what, d, (a.x - this.home()) / Math.max(1, this.vw / 2), wait); }
+  // 喊招名：谁喊、男女声、在画面哪一边
+  yell(a, s) { if (this.cry && a && s && !(a.dress && a.dress.species)) this.cry(s, a.name || a.key, !!(a.dress && a.dress.female), (a.x - this.home()) / Math.max(1, this.vw / 2)); }
   noise(b, more) { const a = b.a, w = a && (a === this.hero ? this.held : a.p && a.p.weapon), v = b.d && (b.d === this.hero ? this.held : b.d.p && b.d.p.weapon); return { kind: b.kind, arm: w && w.kind, guard: v && v.kind, beast: b.beast, ult: b.ult && !b.follow, dual: b.style === 'dual' || b.twice, foe: b.side ? this.sideOf(a) > 0 : b.by === 'enemy', ...more }; }
 
   // ---- 模型 ----
-  snapshot(s) { const f = this.hear; this.hear = null; try { this.lay(s); } finally { this.hear = f; } }
+  snapshot(s) { const f = this.hear, c = this.cry; this.hear = this.cry = null; try { this.lay(s); } finally { this.hear = f; this.cry = c; } }
   lay(s) {
     this.s = s; this.setTime(s.time); this.sky = s.sky || {}; this.queue.clear(); this.beat = null; this.calmDown(); this.fx.clear(); this.combat = false; this.foe = null; this.actors.clear(); this.trans = null; this.pend = null; this.pendPeople = null; this.ending = null; this.banner = null; this.dual = {}; this.mission = s.mission;
     const h = this.hero; h.name = (s.hero && s.hero.name) || ''; this.held = this.arm = this.suitSig = this.emptyAt = null; this.suit(s.hero, s.equip); h.act = null; h.rim = null; h.base = 'stand'; h.markId = (h.markId || 0) + 1;
@@ -252,8 +254,8 @@ export class Stage {
       T.queue.shift(); this.begin(n, T); b = n;
     }
     if (!b) return; const { p, a, d } = b, e = p.e, s = t - b.t0, n = p.shots * (b.twice ? 2 : 1);
-    if (!b.quiet && !b.swung && s >= p.strike - .08) { b.swung = 1; if (a.base !== 'faint') a.act = { name: 'strike', at: t, dur: Math.max(.3, Math.min(.6, p.hit - p.strike + .34)), pose: e.pose, i: b.i }; this.sing('swing', a, this.noise(b)); if (b.ult && !b.follow && e.shake && !this.calm) this.jolt(e.shake * .35); }
-    while (!b.quiet && (b.shot || 0) < n && s >= p.strike + p.gap * (b.shot || 0) * (b.twice ? .5 : 1)) { if (b.shot) this.sing('shot', a, this.noise(b)); this.fx.release(e, b, a, d, t, b.shot++, n); }
+    if (!b.quiet && !b.swung && s >= p.strike - .08) { b.swung = 1; if (a.base !== 'faint') a.act = { name: 'strike', at: t, dur: Math.max(.3, Math.min(.6, p.hit - p.strike + .34)), pose: e.pose, i: b.i }; this.sing('swing', a, this.noise(b)); if (a.dress && a.dress.needle && d !== a) this.fx.stitch(a, d, t, b.ult, this.calm); if (b.ult && !b.follow && e.shake && !this.calm) this.jolt(e.shake * .35); }
+    while (!b.quiet && (b.shot || 0) < n && s >= p.strike + p.gap * (b.shot || 0) * (b.twice ? .5 : 1)) { if (b.shot) this.sing('shot', a, this.noise(b)); if (a.dress && a.dress.needle && !b.ult) b.shot = (b.shot || 0) + 1; else this.fx.release(e, b, a, d, t, b.shot++, n); }
     if (!b.landed && s >= p.hit) {
       b.landed = 1; if (!b.quiet && e.shape !== 'self' && !b.hits.some(h => h.res === 'dodge' || h.res === 'parry')) this.fx.impact(e, b, a, d, t, this.calm);
       if (!b.hits.length && !b.quiet && e.shape !== 'self') { this.react(d, 'hit', .3, true); this.sing('hit', d, this.noise(b, { soft: true })); } b.hits.forEach((h, i) => this.suffer(b, h, i * .06)); if (e.mark && !b.quiet && !b.hits.some(h => h.res === 'dodge')) this.fx.mark(e.mark, e.color, d, t, e.markLast, this.calm);
@@ -266,7 +268,7 @@ export class Stage {
     if (e.near && b.d !== a) { const used = new Set(this.all().map(T => T.beat).filter(q => q && q !== b && q.lane != null && q.d !== q.a && q.a.x < q.d.x === a.x < b.d.x).map(q => q.lane)); b.lane = 0; while (used.has(b.lane)) b.lane++; }
     if (b.other) a.at = t; const tag = b.other || b.side ? a.key : b.by, dk = b.side ? a.key : b.by;
     if (this.dual[dk] && !b.other && b.style !== 'dual') { this.dual[dk] = false; b.twice = true; }
-    const many = this.grouped || b.side; if (many) this.shout(b, a); if (b.ult && !b.follow) { if (many) this.banner = null; else if (e.title) this.banner = { s: e.title, who: b.actor || a.name || '', col: colorsOf(e.color), at: this.real, dur: Math.max(.95, b.p.hit + .2), foe: !me, auto: b.auto }; else this.banner = null; if (!many) this.dim = { at: t, to: t + b.p.hit + .25, k: e.dim }; if (a.base !== 'faint') a.act = { name: 'charge', at: t, dur: b.p.strike, pose: e.pose }; this.fx.charge(e, a, t, b.p.charge, this.calm); this.sing('charge', a, this.noise(b)); }
+    const many = this.grouped || b.side; if (many) this.shout(b, a); if (b.ult && !b.follow) { if (!many) this.yell(a, b.name || e.title); if (many) this.banner = null; else if (e.title) this.banner = { s: e.title, who: b.actor || a.name || '', col: colorsOf(e.color), at: this.real, dur: Math.max(.95, b.p.hit + .2), foe: !me, auto: b.auto }; else this.banner = null; if (!many) this.dim = { at: t, to: t + b.p.hit + .25, k: e.dim }; if (a.base !== 'faint') a.act = { name: 'charge', at: t, dur: b.p.strike, pose: e.pose }; this.fx.charge(e, a, t, b.p.charge, this.calm); this.sing('charge', a, this.noise(b)); }
     else if (many) return;
     else if (b.auto && b.name) { const k = 'auto' + tag + b.name; if (t - (this.named[k] ?? -9) > AUTO.every) { this.named[k] = t; this.fx.word(b.name, a.x, a.y - over(a, 116), t, me ? colorsOf(e.color)[1] : '#ff9583', { tag: 'auto' + tag, dur: AUTO.last, big: AUTO.big, auto: true }); } }
     else { const s = b.name || (b.ult ? e.title : null); if (s && (b.ult || t - (this.named[tag] ?? -9) > .5)) { this.named[tag] = t; this.fx.word(s + (b.n > 2 ? ` ×${b.n}` : ''), a.x, a.y - over(a, 100), t, !me ? b.ult ? '#ff9583' : '#ffc9b8' : b.ult ? colorsOf(e.color)[1] : '#ffeeb4', { tag: 'name' + tag, dur: b.ult ? .8 : 1, big: b.ult ? 1.6 : 1 }); } }
@@ -275,7 +277,7 @@ export class Stage {
   shout(b, a) {   // 绝招一来就喊，不等动作排到；轮到动作时再续上
     const e = effectOf(b), tag = a.key, me = b.by !== 'enemy', s = b.name || (b.ult ? e.title : null), rank = b.ult ? 2 : b.auto ? 1 : 0, key = a.key + '#' + (rank === 2 ? s : rank), k = 'shout' + key, mine = [...this.shouts.values()].filter(q => q.a === a && this.real < q.at + q.dur); if (!s || b.follow && mine.some(q => q.s === s)) return;
     if (!rank && (mine.some(q => q.rank) || t0(this.named[tag], this.t) < .5) || rank === 1 && t0(this.named[k], this.t) < 1.2 || rank < 2 && mine.some(q => q.rank === 2 && q.s === s)) return;
-    if (rank) this.shouts.delete(a.key + '#0'); this.named[tag] = this.named[k] = this.t; this.shouts.set(key, { key, a, rank, s: s + (b.n > 2 && !rank ? ` ×${b.n}` : ''), auto: !!b.auto, foe: !me, col: colorsOf(e.color), at: this.real, dur: rank === 2 ? 1.8 : rank ? 1.3 : 1 });
+    if (rank) this.shouts.delete(a.key + '#0'); if (rank === 2 && !b.follow) this.yell(a, s); this.named[tag] = this.named[k] = this.t; this.shouts.set(key, { key, a, rank, s: s + (b.n > 2 && !rank ? ` ×${b.n}` : ''), auto: !!b.auto, foe: !me, col: colorsOf(e.color), at: this.real, dur: rank === 2 ? 1.8 : rank ? 1.3 : 1 });
   }
   size(a) { if (a.dress) Object.assign(a, bodyOf(a)); }   // 身子中点和半宽，特效和扑击按它算
   jolt(k) { this.shake = { at: this.real, k }; }
@@ -284,7 +286,7 @@ export class Stage {
     h.shown = 1; const d = b.d, t = this.t + wait, r = h.res || (h.dmg ? 'hit' : null), me = d === this.hero, w = RESULT[r]; if (!d) return; this.sing(r === 'control' ? 'bound' : r, d, this.noise(b, { crit: h.dmg && h.dmg.crit }), wait);
     if (r === 'dodge') { this.react(d, 'dodge', .45); this.fx.burst(this.calm ? 0 : 6, 'steel', d.x, d.y - 4, t, { an: -1.57, spread: 2.6, v0: 20, v1: 60 }); } else if (r === 'parry') { this.react(d, 'parry', .45); this.fx.play(w.sprite, w.color, d.x, d.y, t, w.last, { size: w.size, mid: d.mid }); if (!this.calm) this.fx.burst(w.sparks, w.color, d.x - (d.face || -1) * -12, d.y - (d.mid ?? 42) - 2, t); } else if (r === 'control') { this.react(d, 'bound', 1); this.fx.mark(w.mark, w.color, d, t, w.markLast, this.calm); } else if (r === 'hit') this.react(d, 'hit', b.ult ? .55 : .34);
     if (w && w.word) this.fx.word(w.word, d.x, d.y - over(d, 92), t, colorsOf(w.color)[0], { big: 1.2, dur: .7 });
-    if (h.name) this.fx.word(h.name, d.x, d.y - over(d, 136), t, me || d.team === 'ally' ? '#ffeeb4' : '#ffc9b8', { tag: 'guard' + d.key, big: AUTO.big, dur: 1.2 });   // 有名字的招架：名字写在“挡”上面（“挡”会往上飘 20），不像绝招那样放大字
+    if (h.name) this.yell(d, h.name); if (h.name) this.fx.word(h.name, d.x, d.y - over(d, 136), t, me || d.team === 'ally' ? '#ffeeb4' : '#ffc9b8', { tag: 'guard' + d.key, big: AUTO.big, dur: 1.2 });   // 有名字的招架：名字写在“挡”上面（“挡”会往上飘 20），不像绝招那样放大字
     if (h.dmg && h.dmg.amount) this.fx.word(String(h.dmg.amount), d.x + (me ? -8 : 8), d.y - over(d, 102), t, h.dmg.crit || b.ult ? me ? '#ff5d4d' : '#ffb63a' : me ? '#ff8d7d' : '#fff3c9', { big: h.dmg.crit || b.ult ? 2 : 1.35, crit: h.dmg.crit, dur: b.ult ? 1.2 : .85 });
   }
   sideOf(a) { return a === this.hero || this.fights(a) && a.team === 'ally' ? -1 : this.fights(a) ? 1 : 0; }   // 我们在左 -1，对手在右 1
@@ -297,7 +299,7 @@ export class Stage {
   }
   // 出手的人往前扑、挨打的人往后退
   shift(a, t) {
-    let x = 0, y = 0; const b = this.beatOf(a); if (b && !b.quiet && b.d !== a && b.p.e.near && a.base !== 'faint') { const p = b.p, s = t - b.t0, dir = a.x < b.d.x ? 1 : -1, far = this.dash(b, a, dir, t), i = clamp((s - p.charge) / Math.max(.05, p.strike - p.charge), 0, 1), o = clamp((s - p.hit - .08) / Math.max(.1, Math.min(.3, p.end - p.hit - .08)), 0, 1); x = dir * far * ease(i) * (1 - o * o); if (this.grouped) y = (b.d.y - a.y + (b.lane ? b.lane % 2 ? -12 : 12 : 0)) * ease(i) * (1 - o * o); if (b.p.e.pose === 'dash') y -= Math.sin(Math.min(1, i) * Math.PI) * 16; }
+    let x = 0, y = 0; const b = this.beatOf(a); if (b && !b.quiet && b.d !== a && b.p.e.near && a.base !== 'faint') { const p = b.p, s = t - b.t0, dir = a.x < b.d.x ? 1 : -1, far = this.dash(b, a, dir, t), i = clamp((s - p.charge) / Math.max(.05, p.strike - p.charge), 0, 1), o = clamp((s - p.hit - .08) / Math.max(.1, Math.min(.3, p.end - p.hit - .08)), 0, 1); x = dir * far * ease(i) * (1 - o * o); if (this.grouped) y = (b.d.y - a.y + (b.lane ? b.lane % 2 ? -12 : 12 : 0)) * ease(i) * (1 - o * o); if (b.p.e.pose === 'dash') y -= Math.sin(Math.min(1, i) * Math.PI) * 16; if (a.dress && a.dress.needle) y -= Math.sin(i * Math.PI * 3) * 13 * (1 - o); }   // 拿针的穿花步：忽高忽低地欺近
     const k = a.act; if (k) { const u = clamp((t - k.at) / k.dur, 0, 1), g = -(a.face || 1); if (k.name === 'dodge') { x += g * 20 * Math.sin(u * Math.PI); y -= 13 * Math.sin(Math.min(1, u * 1.5) * Math.PI); } else if (k.name === 'hit') x += g * (k.soft ? 3 : 8) * (1 - u) * Math.min(1, u * 8); else if (k.name === 'charge' && !this.calm) x += Math.round(Math.sin(t * 60)) * .6 * u; }
     a.ox = x; a.oy = y;
   }
@@ -348,6 +350,7 @@ export class Stage {
     if (k && k.name === 'hit' && !k.soft && !this.calm) o.flash = clamp(1 - (t - k.at) / .12, 0, 1) * (k.dur > .5 ? .8 : .42);   // 普通招打得密，闪白要轻
     if (a.rim) { o.rim = a.rim.col; o.rimA = Math.min(.85, a.rim.to - t) * (this.calm ? .7 : .7 + .3 * Math.sin(t * 5)); } if (k && k.name === 'charge' && b && b.p) { o.rim = colorsOf(b.p.e.color)[1]; o.rimA = .9; }
     if (b && b.ult && Math.abs(a.ox) > 6) for (const q of [.6, .3]) drawFigure(m, a, t, a.x + a.ox * q, y, { ghost: colorsOf(b.p.e.color)[1], fade: q * .6 }); if (b && b.twice) for (const q of [-1, 1]) drawFigure(m, a, t, x + q * 15, y - 3, { ghost: '#8fe0ff', fade: .5 });
+    if (a.dress && a.dress.needle && !this.calm && (Math.abs(a.ox) > 6 || k && k.name === 'strike' && t < k.at + k.dur)) for (const [q, up] of [[30, -9], [17, 7]]) drawFigure(m, a, t, x - (a.face || 1) * q, y + up, { ghost: q > 20 ? '#8c0f33' : '#ff4058', fade: .34 * f });
     drawFigure(m, a, t, x, y, o);
   }
   // 单打时两人之间那一段：出招会扑过去，牌子立在中间一定被踩到

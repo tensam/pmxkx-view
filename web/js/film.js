@@ -10,7 +10,7 @@ const cv = $('#stage'), own = cv.dataset.star === '1', calm = matchMedia('(prefe
 const btn = (t, f, c = '') => el('button', { type: 'button', class: 'act ' + c, onclick: f }, t), urlOf = id => `${location.pathname}?duel${id ? '=' + id : ''}`;
 const mine = new Mine(() => localStorage);
 const get = async q => { const r = await fetch('/api/v1/duels' + q); if (r.status === 404) return null; if (!r.ok) throw new Error(String(r.status)); return r.json(); };
-const sound = new Sound(t => tell(t)); stage.hear = (...x) => sound.hear(...x);
+const sound = new Sound(t => tell(t)); stage.hear = (...x) => sound.hear(...x); stage.cry = (...x) => sound.cry(...x);
 const when = at => new Date(at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
 // ---- 页面 ----

@@ -2,7 +2,7 @@
 # 只负责下载、核对、解开，其余在包里的 app/setup.py。PowerShell 2.0 起都能跑。全部写在函数里，最后一行才执行：只下载到一半时什么都不会做。
 # 不能接住或者转走 Python 的输出：那样中文会乱，问的话也出不来。
 function PmxkxInstall {
-  $Version = '202612251915-dd5eeb9b'; $Sha = '8d55144a847414a8ac58523af90ccf471958fedf1aa7cc1f261cbbf3acd81d7d'
+  $Version = '202612252114-25bd2eb4'; $Sha = 'da0fa5241ad861454b19ddcb8a0733ba8cae41ffa282ffe0862c3e726ac8ae87'
   $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
   $base = @('https://pmxkx.com/get', 'https://raw.githubusercontent.com/tensam/pmxkx-view/main', 'https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main')
   if ($env:PMXKX_BASE) { $base = $env:PMXKX_BASE -split ' ' }

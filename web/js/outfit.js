@@ -26,6 +26,7 @@ const HATS = {
   straw: { brow: 10, art: ['         o', '        o3o', '       o233o', '      o22333o', '     o1223333o', '    o122233333o', '   o11222223333o', '  o1122222233333o', ' o112222222333333o', 'o11122222222333333o', ' oo1111111111111oo', '   ooooooooooooo'] },
   band: { brow: 7, art: ['', '', '', '', '', '', '   oo11223332oo', '  oo1122tT332o', ' o1oooooooooo', 'o11o', ' o1o'] },
   hood: { brow: 10, art: ['       oooo', '     oo2233oo', '    o11222333o', '   o1122222333o', '  o11222222233o', '  o1122222oo33o', '  o112222oo ooo', '  o11222oo', '  o11222o', '  o11222o', '  o11222o', '  o111222o', '  o1112222oo', '   o11112222oo', '    oooooooo'] },
+  buyao: { brow: 8, art: ['  T   r', ' TtT rRr', '  TtTTrTTtT', '   otttttttTo', '  rT       TtT', '  r         r t', '  T         T r', '              T'] },
   pin: { brow: 6, art: ['   T', '  TrTo', '   TttT', '     o T', '', ''] },
   bamboo: { brow: 9, art: ['     ooooooo', '     o33333o', '     o23233o', '     o22233o', '    o1222233o', '    o1222233o', '   o11222333oo', '   otttttttTto', '   ootttttto'] },
 };

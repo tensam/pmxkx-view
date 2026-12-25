@@ -4,7 +4,7 @@ import { frame, count, fps, flat, mul, over } from './assets.js';
 import { wear } from './outfit.js';
 import { holding } from './arms.js';
 import { ageOf, faceOf, put } from './looks.js';
-import { FAMOUS, SECT, LOOKS, clayOf, clothHue, outfitOf, colorOf, GEAR } from './gear.js';
+import { NEEDLE, FAMOUS, SECT, LOOKS, clayOf, clothHue, outfitOf, colorOf, GEAR } from './gear.js';
 
 // 门派 → 空着手、又没见过兵器时用哪套身体 [男, 女]。衣服在 gear.js
 const SECTS = [[/密宗|血刀|少林/, 'monk', 'twinblade'], [/逍遥|桃花|慕容|大理|段/, 'fanscholar', 'heroine'], [/丐/, 'staffbeggar', 'heroine'], [/明教|日月|铁掌|白驼/, 'saber', 'twinblade'], [/星宿|神龙|朝廷|官/, 'spearman', 'twinblade'], [/古墓|灵鹫/, 'swordsman', 'twinblade']];
@@ -36,18 +36,24 @@ const PLAIN = { monk: { body: '#b98a4a', trim: '#e0c080', sleeve: false } };
 // 空着手用的身体：这五套把兵器抹掉后最干净，其余身体的刀剑抹不净
 const EMPTY = { monk: 'monk', fanscholar: 'fanscholar', staffbeggar: 'staffbeggar', heroine: 'heroine', twinblade: 'heroine', saber: 'swordsman', spearman: 'swordsman', archer: 'swordsman', swordsman: 'swordsman' };
 const armsOf = n => n ? Object.hasOwn(GEAR, n) ? GEAR[n].c : colorOf(n, null) : null;
+// 红衣绣客（gear.js 的 NEEDLE）只给使针的女子、阴柔角色和东方不败；别的使针男子还是男装，只换针法。男女以游戏文字为准
+const SOFTLY = /东方不败|阴柔|不男不女/;
+const embroiderer = (name, face, female, q) => dressed('heroine', put({ ...NEEDLE }, faceOf(name, { ...face, gender: 'f', age: 'young', hair: 'long' }), false), { ...q, bare: false, female });
 // 主角：按身上真实的装备穿，头脸是他自己的（looks.js）。last 是上一把拿过的兵器，刚放下时先不换身体，免得来回跳；确实空着手就把画上的兵器抹掉
 export function heroDress(hero, eq, last) {
   const h = hero || {}, w = eq && eq.weapon || last, said = /女/.test(h.gender || '') ? 'f' : /男/.test(h.gender || '') ? 'm' : null, F = faceOf(h.name, { ...(said && { gender: said }), ...h.face }, h.sect), female = F.gender === 'f';
   const base = SECT.find(r => r[0].test(h.sect || '')), list = eq && eq.worn || [], { hat, ...own } = base ? base[1] : { body: '#5f7fa8', trim: '#c8d4e4' }, o = outfitOf(list, own), dressy = list.some(x => x.slot === 'armor' || x.slot === 'cloth');
   const arms = armsOf(w && w.name); if (arms) o.arms = arms; if (list.some(x => x.slot === 'armor')) o.sleeve = true; put(o, F, dressy);
-  const bare = !!(eq && eq.known && !w), q = { look: 'hero', weapon: w && w.kind || null, bare }; if (bare) o.bare = true;
+  const bare = !!(eq && eq.known && !w), q = { look: 'hero', weapon: w && w.kind || null, bare, female }; if (bare) o.bare = true;
   // 素材里拿杖、枪、弓的都是男子：女子拿这些，用女侠的身子另画一把
+  const needle = !bare && /针/.test(w && w.name || '');
+  if (needle && female) return embroiderer(h.name, h.face, true, q);
+  if (needle) { o.prop = 'needle'; return dressed('swordsman', o, q); }
   if (female) { const g = !bare && holding(w, true), body = !g || g.body === 'archer' ? 'heroine' : g.body; if (g && g.prop) o.prop = g.prop; return dressed(body, o, q); }
   let sheet = sheetOf(w && w.kind, h.sect, false); if (sheet === 'monk' && F.hair !== 'bald') sheet = bare ? 'swordsman' : 'staffbeggar';   // 僧人的身子只给光头的用
   return dressed(bare ? EMPTY[sheet] || 'swordsman' : sheet, o, q);
 }
-const dressed = (sheet, outfit, o) => ({ sheet: 'hero/' + sheet, paint: outfit ? wear(outfit) : null, outfit, legs: outfit ? outfit.skirt === 'gown' ? outfit.under || outfit.trim : outfit.skirt === 'long' ? outfit.body : outfit.legs || null : null, scale: 1, human: true, ...o });
+const dressed = (sheet, outfit, o) => ({ sheet: 'hero/' + sheet, paint: outfit ? wear(outfit) : null, outfit, legs: outfit ? outfit.skirt === 'gown' ? outfit.under || outfit.trim : outfit.skirt === 'long' ? outfit.body : outfit.legs || null : null, scale: 1, human: true, ...o, needle: !!outfit && outfit.prop === 'needle' });
 const beast = (sheet, m, scale, o) => ({ sheet: 'mob/' + sheet, paint: m ? mul(...m) : null, scale: scale || 1, mob: true, ...o });
 export function npcDress(p) {
   const n = p.name || '', s = hash(n || p.id || ''), r = rng(s), look = p.look || 'fighter', clay = clayOf(n), face = p.face || {}, known = !!clay || Object.values(p.worn || {}).some(Boolean), arm = p.weapon || null, o = { look, seed: s, weapon: arm && arm.kind || null };   // 穿着衣服的一定是人
@@ -56,10 +62,12 @@ export function npcDress(p) {
   const worn = Object.entries(p.worn || {}).filter(e => e[1]).map(([slot, name]) => ({ slot, name })), hue = clothHue(n), any = l => ({ ...r.pick(l) });
   // 兵器跟着文字走：知道拿什么就换成那一样；不知道就空着手，不替他编一件
   const dress = (sheet, f, q, F) => {
-    const female = F ? F.gender === 'f' : /^(heroine|twinblade)$/.test(sheet), h = holding(arm, female), keep = h && !h.prop && arm.kind === 'staff' && sheet === 'monk', body = keep ? 'monk' : h ? h.body : EMPTY[sheet] || 'swordsman', fit = outfitOf(worn, hue ? { ...f, body: hue } : f || PLAIN[sheet] || PLAIN.monk);
-    if (!h) { fit.bare = true; delete fit.arms; } else { fit.arms = armsOf(arm.name) || (arm.name && /[钢铁]/.test(arm.name) ? '#9aa4b2' : arm.kind === 'staff' ? /竹/.test(arm.name || '') ? '#4f9a5a' : '#8a6242' : null); if (!fit.arms) delete fit.arms; if (h.prop) fit.prop = h.prop; }
+    const female = F ? F.gender === 'f' : /^(heroine|twinblade)$/.test(sheet), soft = p.npc !== false && SOFTLY.test(n + (p.title || ''));
+    if (!clay && /针/.test(arm && arm.name || '') && (female || soft)) return embroiderer(n, face, face.gender !== 'm', q || o);
+    const h = holding(arm, female), keep = h && !h.prop && arm.kind === 'staff' && sheet === 'monk', body = keep ? 'monk' : h ? h.body : EMPTY[sheet] || 'swordsman', fit = outfitOf(worn, hue ? { ...f, body: hue } : f || PLAIN[sheet] || PLAIN.monk);
+    if (f && f.prop) { fit.prop = f.prop; delete fit.arms; } else if (!h) { fit.bare = true; delete fit.arms; } else { fit.arms = armsOf(arm.name) || (arm.name && /[钢铁]/.test(arm.name) ? '#9aa4b2' : arm.kind === 'staff' ? /竹/.test(arm.name || '') ? '#4f9a5a' : '#8a6242' : null); if (!fit.arms) delete fit.arms; if (h.prop) fit.prop = h.prop; }
     if (F) put(fit, F, worn.some(x => x.slot === 'armor' || x.slot === 'cloth'));
-    return dressed(body, fit, { ...(q || o), bare: !h });
+    return dressed(body, fit, { ...(q || o), bare: !h && !fit.prop, female: f && f.prop && face.gender === 'm' ? false : female });
   };
   if (clay) { const d = dress('spearman', { ...clay[0] }, { ...o, scale: clay[1], clay: true }); if (d.outfit.arms) { d.outfit.arms = '#6f9080'; d.paint = wear(d.outfit); } return d; }      // 陶俑：铜绿的兵器
   const star = FAMOUS.find(f => f[0].test(n)); if (star && p.npc !== false) return dress(star[1], star[2], { ...o, scale: star[3] || 1 }, star[4] && faceOf(n, { gender: 'f', ...star[4] }));
