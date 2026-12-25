@@ -1,6 +1,7 @@
 // 场景上的常驻信息。每一项只在值变了时才改页面。
 import { $, el, num } from './dom.js';
 import { mini, ready } from './map.js';
+import { jobOf, jobView } from './job.js';
 import { partyTag } from './party.js';
 import { FRIEND } from './kit.js';
 const last = {}, same = (k, v) => { const s = JSON.stringify(v ?? null); if (last[k] === s) return true; last[k] = s; return false; };
@@ -17,12 +18,6 @@ function vitals(v) {
   for (const [k] of bars) { const x = v && v[k], b = $('#b-' + k), p = x && x.max ? Math.min(1, x.cur / x.max) : 0; b.querySelector('u').style.transform = `scaleX(${p})`; b.querySelector('em').textContent = x && x.cur != null ? `${num(x.cur)} / ${num(x.max)}` : FRIEND ? '输入 hp 后显示' : '未知'; b.classList.toggle('low', !!x && x.max > 0 && p < .4 && k !== 'neili'); }
   const f = x => x && x.cur != null ? num(x.cur) : '未知'; $('#small').textContent = v && !(FRIEND && !v.pot && !v.food) ? `随身潜能 ${f(v.pot)}　食物 ${f(v.food)}　饮水 ${f(v.water)}` : '';
 }
-// 站着等的时候说清在等什么、等了多久；一分钟内按十秒跳，免得老在重画
-export const waiting = (s, now = Date.now() / 1000) => {
-  const w = s.mission && s.mission.wait; if (!w || !w.text || s.combat && s.combat.enemy) return '';
-  const n = Math.max(0, now - w.since), left = w.until ? Math.ceil((w.until - now) / 60) : 0;
-  return `${w.text}，已等 ${n < 60 ? Math.floor(n / 10) * 10 + ' 秒' : Math.floor(n / 60) + ' 分钟'}${left > 0 ? `，还剩约 ${left} 分钟` : ''}`;
-};
 
 function tips(s) {
   const h = s.hero || {}, on = s.conn && s.conn.state === 'online', need = [!h.sect && !h.level && 'score', !(s.vitals && s.vitals.qi) && 'hp', !(s.equip && s.equip.known) && 'i', !Object.keys(s.skills || {}).length && 'skills', !s.time && 'time'].filter(Boolean);
@@ -31,14 +26,7 @@ function tips(s) {
 }
 function task(s) {
   if (FRIEND) return tips(s);
-  const m = s.mission, c = s.conn, w = c.state === 'online' ? waiting(s) : ''; if (same('task', [m, w, c.mode, c.state, s.room && s.room.id])) return; const t = $('#task'); t.replaceChildren();
-  if (!m || !m.id) return void t.append(el('p', {}, c.state === 'online' ? '眼下没有任务' : '不在线'));
-  // limit 是“满额奖励”的次数，不是做不了；超过以后照样能做，只是奖励大减
-  const done = !m.limit ? '' : m.done > m.limit ? `今日 ${m.done} 次，已过满额 ${m.limit} 次` : `今日 ${m.done} / ${m.limit} 次`;
-
-  const job = /^(mission_|tiaozhan)/.test(m.id), p = job && m.place, here = p && s.room && s.room.id === p.id;
-  t.append(el('b', {}, m.name || m.id), job ? done : '', el('p', {}, [job && m.target && `目标：${m.target}`, p && (here ? '已到目的地' : `目的地：${p.area || ''}${p.name || ''}`), job && m.double && '双倍奖励中'].filter(Boolean).join('　')));
-  if (w) t.append(el('p', { class: 'wait' }, w));
+  const j = jobOf(s, s.conn.state === 'online'); if (!same('task', j)) $('#task').replaceChildren(...jobView(j));
 }
 function foe(c) {
   if (same('foe', c && [c.enemy, c.dealt, c.taken])) return; const f = $('#foe'); f.hidden = !(c && c.enemy); if (f.hidden) return;

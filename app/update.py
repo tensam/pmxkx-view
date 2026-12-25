@@ -1,4 +1,4 @@
-"""自动升级：到公开库看有没有新版，核对签名和校验值，解到旁边，自检，等看护来换。
+"""自动升级：看有没有新版（先问 pmxkx.com，那里的文件和公开库一样，后两个备用），核对签名和校验值，解到旁边，自检，等看护来换。
 
 只认带签名的说明 latest.json：签名用的私钥只在作者电脑上，公钥（key.py）随第一次安装放进来。
 库被人改掉也装不进来，最多是收不到新版。只收比现在新的版本，两次都站不住的版本不再装。
@@ -8,7 +8,7 @@ import hashlib, io, json, os, re, shutil, subprocess, sys, tarfile
 import disk, key
 from tunnel import Bad, grab
 
-SOURCES = ('https://raw.githubusercontent.com/tensam/pmxkx-view/main', 'https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main')
+SOURCES = ('https://pmxkx.com/get', 'https://raw.githubusercontent.com/tensam/pmxkx-view/main', 'https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main')
 VERSION = re.compile(r'\d{12}-[0-9a-f]{8}\Z')
 CORE = ('relay.py', 'tap.py', 'disk.py')         # 转发要用的；这几个没变就不用动游戏连接
 when = lambda v: int(v[:12]) if VERSION.match(v or '') else 0

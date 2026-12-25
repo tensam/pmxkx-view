@@ -43,6 +43,29 @@ def order(text):
     return out, m['pace']
 
 
+DIGIT, UNIT = {c: i for i, c in enumerate('零一二三四五六七八九')}, {'十': 10, '百': 100}
+DIGIT['两'] = 2
+
+
+def years(s):
+    """“一百六十八岁四个月” → 168；看不懂就是 None。"""
+    m = re.match('([零一二两三四五六七八九十百]{1,8})岁', s); total, n = 0, None
+    if not m: return None
+    for c in m.group(1):
+        if c in DIGIT: n = DIGIT[c]
+        else: total += (1 if n is None else n) * UNIT[c]; n = None
+    return total + (n or 0) or None
+
+
+def traits(s, name):
+    """画人物用的几样：性别、岁数、门派。只从资料卡（score）里读，卡上的名字对得上才算；读不到的不写，不猜，也不会为了它去发命令。"""
+    try: r = dict(((s.get('sheet') or {}).get('score') or {}).get('rows') or ())
+    except (TypeError, ValueError, AttributeError): return {}
+    if r.get('姓名') != name: return {}
+    g, a, k = {'男性': 'm', '女性': 'f'}.get(r.get('性别') if isinstance(r.get('性别'), str) else None), years(str(r.get('年龄') or '')), str(r.get('门派') or '')
+    out = {'gender': g, 'age': a, 'sect': k if re.match('[\u4e00-\u9fff]{2,6}\\Z', k) else None}; return {k: v for k, v in out.items() if v}
+
+
 def short(l):
     """太长就从最旧的滚屏开始丢。"""
     l = list(l)
@@ -121,7 +144,7 @@ class Push:
 
     def batch(self):
         """这一阵要发的几条。"""
-        out, now = [], self.mine(); roles = [[n, now[n].name, bool(now[n].live)] for n in sorted(now)]; dumps = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
+        out, now = [], self.mine(); roles = [[n, now[n].name, bool(now[n].live), traits(now[n].p.s, now[n].name)] for n in sorted(now)]; dumps = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
         if roles != self.roles: self.roles = roles; out.append(dumps({'roles': roles}))
         parts = []
         for n, e in list(self.eyes.items()):

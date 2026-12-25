@@ -26,7 +26,9 @@ def grab(url, most, total, slow=40000, tick=None):
     """下载到内存。有总时限，太慢也算失败，不会一直挂着。"""
     if not re.match(r'https://|http://127\.0\.0\.1[:/]', url): raise Bad('网址不对')
     out, t = bytearray(), time.monotonic()
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'pmxkx-view'}), timeout=15) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'pmxkx-view'}), timeout=8) as r:      # 连不上的 8 秒就换下一个来源；连上以后慢一点可以等
+        try: r.fp.raw._sock.settimeout(20)
+        except AttributeError: pass
         full = int(r.headers.get('Content-Length') or 0)
         while True:
             d = r.read(65536)

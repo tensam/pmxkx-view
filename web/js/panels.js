@@ -8,7 +8,8 @@ import { FRIEND } from './kit.js';
 import { partyView } from './party.js';
 export const TABS = [['map', '地图'], ['bag', '装备'], ['skill', '武功'], ['card', '人物'], ['raw', '原文']].filter(t => FRIEND ? ['bag', 'skill', 'card', 'raw'].includes(t[0]) : t[0] !== 'raw');
 export class Panels {
-  constructor(app) { this.app = app; this.open = null; $('#tabs').append(...TABS.map(([k, n]) => el('button', { type: 'button', 'aria-pressed': 'false', 'data-k': k, onclick: () => this.toggle(k) }, n))); $('#shut').onclick = () => this.close(); addEventListener('keydown', e => { if (e.key === 'Escape' && this.open) this.close(); }); }
+  constructor(app) { this.app = app; this.open = null; $('#tabs').append(...TABS.map(([k, n]) => el('button', { type: 'button', 'aria-pressed': 'false', 'data-k': k, onclick: () => this.toggle(k) }, n))); $('#shut').onclick = () => this.close(); addEventListener('keydown', e => { if (e.key === 'Escape' && this.open) this.close(); });
+  }
   toggle(k) { this.open === k ? this.close() : this.show(k); }
   close(quiet) { const k = this.open; if (!k) return; if (this.big) { this.big.close(); this.big = null; } if (this.gear) { this.gear.close(); this.gear = null; } if (k === 'raw') this.app.raw(false); this.open = null; this.sig = null; $('#scroll').hidden = true; $('#body').replaceChildren(); this.mark(); if (!quiet) { const b = $(k === 'party' ? '#party' : `#tabs [data-k=${k}]`); b && b.focus({ preventScroll: true }); } }
   mark() { for (const b of $('#tabs').children) b.setAttribute('aria-pressed', String(b.dataset.k === this.open)); }

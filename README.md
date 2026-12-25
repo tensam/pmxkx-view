@@ -5,7 +5,7 @@
 **第一步，在你自己的电脑上：** 像平时那样登录到挂游戏的那台服务器，粘贴这一行，回车：
 
 ```
-{ s=$(curl -fsSL -m 20 https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh) || s=$(curl -fsSL -m 60 https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main/install.sh) || s='echo 安装程序下载不了，什么都没有改动。过几分钟再粘贴一次。还不行，就请发给你这一行的人把 install.sh 和安装包发来，放进同一个文件夹，在那里把这一行最后的 bash 换成 bash install.sh 再运行。'; printf '%s\n' "$s"; } | bash
+{ s=$(curl -fsSL --connect-timeout 8 -m 30 https://pmxkx.com/get/install.sh) || s=$(curl -fsSL --connect-timeout 8 -m 30 https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh) || s=$(curl -fsSL --connect-timeout 8 -m 30 https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main/install.sh) || s='echo 安装程序下载不了，什么都没有改动。过几分钟再粘贴一次。还不行，就请发给你这一行的人把 install.sh 和安装包发来，放进同一个文件夹，在那里把这一行最后的 bash 换成 bash install.sh 再运行。'; printf '%s\n' "$s"; } | bash
 ```
 
 它会用一句话说明要做什么，输入 `y` 回车。等一两分钟，屏幕上会出现一个网址。
@@ -50,9 +50,9 @@
 
 ## 大家共用的网页
 
-给你这个程序的人私聊发来的那一行里，如果带着 `PMXKX_PASS=`，就是加入码。整行粘贴，照样按一次 `y`，你的角色就会出现在大家共用的网页上，屏幕上显示它的网址。已经装过的也是粘贴这一行，角色不会掉线。每个人、每台服务器用的都是同一行。
+给你这个程序的人会私聊发来一行，像 `curl -fsSL https://pmxkx.com/一段码 | bash`，或者长一些、带着 `PMXKX_PASS=` 的。那段码是进门用的，别发到群里。整行粘贴，照样按一次 `y`，你的角色就会出现在大家共用的网页上，屏幕上显示它的网址。已经装过的也是粘贴这一行，角色不会掉线。每个人、每台服务器用的都是同一行。服务器上没有 curl，就把短的那一行开头的 `curl -fsSL` 换成 `wget -qO-`。
 
-**那个网页不用访问码，谁都能打开看。** 这台服务器上的角色都会在里面，看得到角色名、画面和公开的游戏文字。密码、登录过程、私聊、帮派和队伍频道、钱，在你的服务器上就先去掉了，不会传出来。别人只能看，不能操作你的角色。
+**那个网页不用访问码，谁都能打开看。** 这台服务器上的角色都会在里面，看得到角色名、画面、公开的游戏文字，还有资料卡上的性别、年龄和门派（用来画人物）。密码、登录过程、私聊、帮派和队伍频道、钱，在你的服务器上就先去掉了，不会传出来。别人只能看，不能操作你的角色。
 
 小程序只往外送画面，不用开端口，也不用下载别的程序。那边只会告诉它有没有人在看，别的话一律不理。没人看的时候几乎不送东西。
 
@@ -88,25 +88,25 @@
 
 ## 下载不动怎么办
 
-国内访问 GitHub 有时很慢或不通。安装那一行会先试 GitHub，不行就自动换 jsDelivr，它是公开的开源文件分发服务，内容取自同一个库，可能晚几个小时。两边都不行的话：
+国内的服务器常常打不开 GitHub，所以安装和自动升级都先从 pmxkx.com 下载，不需要 GitHub。那里的文件和这个库里的完全相同，下载后照样核对校验值，升级还核对签名。它不通时自动换 GitHub，再换 jsDelivr（公开的开源文件分发服务）。三处都不行的话：
 
-1. 在能打开 GitHub 的电脑上，下载这个库里的 `install.sh` 和 `dist/` 里最新的包。
+1. 在能打开这个页面的电脑上，下载这个库里的 `install.sh` 和 `dist/` 里最新的包。
 2. 传到服务器上，放在同一个文件夹。
-3. 在服务器上进到那个文件夹，运行 `bash install.sh`。有加入码的，把收到的那一行最后的 `bash` 换成 `bash install.sh` 再运行。
+3. 在服务器上进到那个文件夹，运行 `bash install.sh`。有人发给你一行、要加入大家共用的网页的，请对方发长的那一行，把最后的 `bash` 换成 `bash install.sh` 再运行。
 
 装好了，但提示看画面用的程序下载不了：屏幕上会给出它的官方下载地址。用别的电脑下载好，传到服务器上，运行 `pmxkx-view link 文件名`。会核对校验值，对不上不会用。不管它的话，每小时也会自动再试一次。
 
 服务器上没有 curl 就用 wget：
 
 ```
-wget -qO- https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh | bash
+wget -qO- https://pmxkx.com/get/install.sh | bash
 ```
 
 不要用来路不明的加速网址，它可以改掉你要执行的脚本。
 
 ## 没有验证的
 
-- 没有在国内的网络里试过：GitHub、jsDelivr 下载得动吗，自动网址用到的 Cloudflare 程序下载得动吗，手机点得开那个网址吗，都不敢保证。安装时用不了会自动换成办法一，并把步骤显示出来。
+- 没有在国内的网络里试过：pmxkx.com 下载得快不快，自动网址用到的 Cloudflare 程序下载得动吗，手机点得开那个网址吗，都不敢保证。安装时用不了会自动换成办法一，并把步骤显示出来。
 - 没有在真的阿里云机器上装过。在 Ubuntu 18.04、Ubuntu 24.04、Debian 12 上试过，CentOS 和 Alibaba Cloud Linux 没有试过。
 - 没有在 ARM 的服务器上试过。
 - 客户端只试过 TinTin++。

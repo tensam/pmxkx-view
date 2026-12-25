@@ -1424,6 +1424,10 @@ class Parser:
         art = arts.flash(t, ours)
         if not art:
             return False
+        if not art['ult']:
+            self.last_combat, self.move_buf = (self.now, None)
+            self.emit_move(lead, art['name'], t, art=art)
+            return True
         if self.run and self.run[0] == lead and (self.now - self.run[1] < 3):
             art['follow'] = True
         k = weapons.kind_of(weapons.seen(t, lead))
@@ -1537,6 +1541,11 @@ class Parser:
             self.log('reward', '获得' + t.rstrip('。'))
             return True
         m = re.match('^(.{1,14}?)最近出现在[:：]\\s*(\\S*)', t)
+        if m:
+            self.s['mission']['target'] = m[1]
+            self.emit('mission', self.s['mission'])
+            return True
+        m = re.match('“(?:江洋大盗|近有扰民野兽)「(.{1,12}?)」(?:，悬赏捉拿|出没于)', t)
         if m:
             self.s['mission']['target'] = m[1]
             self.emit('mission', self.s['mission'])

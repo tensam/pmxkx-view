@@ -228,10 +228,12 @@ class Cleaner:
     def mission(self, m):
         m = m or {}
         i = one(m.get('id'), MISSIONS)
-        if not i:
+        if not i and (not (m.get('id') and MISSIONS)):
             return None
+        if not i:
+            m = {k: m.get(k) for k in ('wait', 'say')}
         t = m.get('target')
-        return {'id': i, 'name': MISSIONS[i], 'done': num(m.get('done')), 'limit': num(m.get('limit')), 'double': bool(m.get('double')), 'target': t if isinstance(t, str) and NAME.match(t) else None, 'place': self.place((m.get('place') or {}).get('id')), 'wait': self.wait(m.get('wait')), 'say': self.say(m.get('say'))}
+        return {'id': i or 'other', 'name': MISSIONS.get(i, '忙别的事'), 'done': num(m.get('done')), 'limit': num(m.get('limit')), 'double': bool(m.get('double')), 'target': t if isinstance(t, str) and NAME.match(t) else None, 'place': self.place((m.get('place') or {}).get('id')), 'wait': self.wait(m.get('wait')), 'say': self.say(m.get('say'))}
 
     def today(self, t):
         if not isinstance(t, dict) or num(t.get('day')) is None:
@@ -253,7 +255,7 @@ class Cleaner:
                 j = m.get('job') or {}
                 i = one(j.get('id'), MISSIONS)
                 t = j.get('target')
-                x = _or(x, {'online': bool(m.get('online')), 'place': self.place((m.get('place') or {}).get('id')), 'foe': self.foe(m['foe']) if m.get('foe') else None, 'job': {'id': i, 'name': MISSIONS[i], 'target': t if isinstance(t, str) and NAME.match(t) else None} if i else None})
+                x = _or(x, {'online': bool(m.get('online')), 'place': self.place((m.get('place') or {}).get('id')), 'foe': self.foe(m['foe']) if m.get('foe') else None, 'job': {'id': i, 'name': MISSIONS[i], 'target': t if isinstance(t, str) and NAME.match(t) else None} if i else {'id': 'other', 'name': '忙别的事', 'target': None} if j.get('id') and MISSIONS else None})
             l.append(x)
         t = p.get('tt') if isinstance(p.get('tt'), dict) else {}
         i, n = (one((t.get('next') or {}).get('id'), MISSIONS), num(t.get('nth')))

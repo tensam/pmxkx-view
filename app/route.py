@@ -3,7 +3,7 @@
 规则自己会过期：看护每 5 秒续一次，15 秒没人续就失效，游戏连接照常直达。
 小程序自己发出的连接带记号，规则放过它。只碰名叫 pmxkx_view 的这一份，别的规则一概不动。
 """
-import os, re, shutil, subprocess
+import os, re, shutil, subprocess, time
 
 NAME, PORTS, MARK, ASK, LIFE = 'pmxkx_view', '5678,5000,6000', '0x706d', '192.0.2.1', 15
 SEEN = '/proc/net/xt_recent/' + NAME
@@ -79,7 +79,11 @@ KINDS = (Nft(), Iptables())
 
 
 def drop():
-    for k in KINDS: k.drop()
+    """撤掉。看护刚停时，它的续期命令可能还没跑完，会撞上，所以没撤掉就多试几次。"""
+    for _ in range(10):
+        for k in KINDS: k.drop()
+        if not there(): return
+        time.sleep(.3)
 
 
 def there(): return any(k.there() for k in KINDS)

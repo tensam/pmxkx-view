@@ -22,14 +22,14 @@ ENABLE = re.compile('^(\\S{2,4}) \\(([a-z]+)\\)\\s*：\\s*(\\S+)\\s+有效等级
 LABEL = re.compile('(?:(?<=[┃│║\\s])|^)([\\u4e00-\\u9fff]\\s+[\\u4e00-\\u9fff]|[\\u4e00-\\u9fff]{2,8})[：:]')
 TOP, END, WALL, RULE = (re.compile('^[┏╔┌]'), re.compile('^[┗╚└]'), re.compile('[┃│║]'), re.compile('^≡[─═]+'))
 SLAIN = re.compile('^上次被杀：(.+)$')
-TITLE = re.compile('^【.{1,24}?】\\s*(\\S.{0,30}?)\\s+\\S+\\([A-Za-z]+\\)$')
+TITLE = re.compile('^[【〖].{1,24}?[】〗]\\s*(\\S.{0,30}?)\\s+\\S+\\([A-Za-z]+\\)$')
 ASKED = 6
 FRAME = re.compile('[┏┓┗┛┣┫┳┻━─]+')
 
 def squeeze(v):
     """去掉边框、垫的空格和整个包住内容的括号；说法本身不改。"""
     v = re.sub('\\(\\s+', '(', re.sub('\\s+', ' ', FRAME.sub('', v))).strip()
-    m = re.fullmatch('[「【]([^「」【】]*)[」】]', v)
+    m = re.fullmatch('[「【〖]([^「」【】〖〗]*)[」】〗]', v)
     if not m:
         return v
     v = m[1].strip()

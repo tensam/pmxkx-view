@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 飘渺侠客行图形界面：安装。再运行一次就是升级到最新版。
-#   curl -fsSL https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh | bash
+#   curl -fsSL https://pmxkx.com/get/install.sh | bash
 # 可以加的参数（写在 bash -s -- 后面）：
 #   --server 地址  游戏服务器地址。平时会自己找到，找不到才问
 #   --yes          不用再按 y
@@ -8,8 +8,8 @@
 # 这个脚本只负责下载、核对、解开，其余在包里的 app/setup.py。
 # 全部写在函数里，最后一行才执行：脚本只下载到一半时什么都不会做。
 
-VERSION='202612250506-bccacc33'
-SHA256='bb549c90f6f2ad46d3c0f7964edf2433df2386a2d7ed9bbafd135a3666dfe95d'
+VERSION='202612250600-1f0300f5'
+SHA256='1d8bdf0cf893fd152134eb88259e81e5564151db17052ca075e6216d165f0fec'
 
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -41,8 +41,8 @@ no_python() {
 fetch() {      # fetch 网址 存到哪
   if command -v curl >/dev/null 2>&1; then
     case $1 in https://*) set -- "$1" "$2" --proto '=https' ;; esac
-    curl -fL --progress-bar --connect-timeout 10 --speed-limit 1000 --speed-time 20 "${@:3}" -o "$2" "$1" </dev/null
-  elif command -v wget >/dev/null 2>&1; then wget -q -T 20 -t 2 -O "$2" "$1" </dev/null
+    curl -fL --progress-bar --connect-timeout 8 --speed-limit 1000 --speed-time 20 "${@:3}" -o "$2" "$1" </dev/null
+  elif command -v wget >/dev/null 2>&1; then wget -q -T 10 -t 1 -O "$2" "$1" </dev/null
   else die '需要 curl 或 wget 才能下载。装上其中一个再试。'; fi
 }
 
@@ -50,7 +50,7 @@ right() { [ "$("$PY" -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.ar
 
 download() {   # 逐个来源试，直到拿到校验值对得上的包
   local b h bad=
-  for b in ${PMXKX_BASE:-https://raw.githubusercontent.com/tensam/pmxkx-view/main https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main}; do
+  for b in ${PMXKX_BASE:-https://pmxkx.com/get https://raw.githubusercontent.com/tensam/pmxkx-view/main https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main}; do
     h=${b#*//}; h=${h%%/*}
     say "正在从 $h 下载 $VERSION（约 4 MB）……"
     if ! fetch "$b/dist/pmxkx-view-$VERSION.tar.gz" "$TMP/p.tar.gz"; then say "从 $h 下载没有成功。"; continue; fi

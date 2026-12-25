@@ -235,7 +235,7 @@ def join(a):
     if not ticket.right(k) or (get('guard') or {}).get('joined') == 'code':
         try: k = ticket.read(re.sub(r'.*PMXKX_PASS=(\S+).*', r'\1', getpass.getpass('把别人发给你的那一整行粘贴到这里，回车（不会显示出来）： ')))
         except (EOFError, OSError): k = None
-        if not k: die('不完整或者抄错了，请把那一整行重新复制一次。什么都没有改动。')
+        if not k: die('不完整或者抄错了，什么都没有改动。发给你的是 curl 开头的短短一行，就不用在这里贴，直接在命令行里粘贴运行。')
     x = True if '--yes' in a else ask(public_text(k) + '\n输入 y 回车就加入： ')
     if x is None: die(public_text(k) + '\n没有加入：要你点头才行。在命令后面加上 --yes 再运行一次。')
     if not x: return print('没有加入，别的照旧。')

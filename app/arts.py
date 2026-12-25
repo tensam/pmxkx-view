@@ -71,6 +71,8 @@ def find(text):
     for a in ARTS:
         m = a['re'].search(text)
         if m:
+            if a['id'] in LEARNED['plain']:
+                return tame(a['name'], a['kind'])
             g = m.groupdict()
             if g:
                 return _or(a, {'name': g['name'], 'who': g.get('who')})
@@ -81,6 +83,8 @@ def find(text):
         n = m[1] + '字诀' if m.re is KNACK else m[1] or m[2]
         if PLACE.search(n):
             return None
+        if ordinary(text):
+            return tame(n)
         return {'id': None, 'name': n, 'style': None, 'ult': True, 'kind': None}
     return None
 _AIM = '[向朝往罩逼](?:住|了|着)?(?:你|对方|对手|@)|(?:向着|对准|将)(?:你|@)|攻出.{0,3}招|猛攻|缠住|闪电般|再来一'
@@ -101,6 +105,8 @@ def flash(text, names=()):
     m = said(text)
     if m and (m[1] in NAMED or not PROUD.search(s)):
         return None
+    if ordinary(s):
+        return tame(m and m[1])
     return {'id': None, 'name': m[1] if m else learned(s), 'style': None, 'ult': True, 'kind': None}
 
 def said(text):
@@ -109,7 +115,7 @@ def said(text):
         if SOUND.match(text, m.start()) or PLACE.search(m[1]) or SPEECH.search(text[:m.start()]) or re.match('地|进步了', text[m.end():]):
             continue
         return m
-LEARNED = {'id': {}, 'text': [], 'names': frozenset()}
+LEARNED = {'id': {}, 'text': [], 'names': frozenset(), 'plain': frozenset(), 'plain_text': []}
 SAME = 0.72
 ARM = re.compile('[\\u4e00-\\u9fff]{0,3}(?=[剑刀杖琴棒斧鞭枪锤笔箫](?:[，已舞化闪划削卷一如幻不]|逼))')
 
@@ -132,9 +138,18 @@ def learned(text):
     like, name = max(((alike(c, k), n) for k, n in LEARNED['text']), key=lambda x: x[0])
     return name if like else None
 
-def learn(rows):
-    """rows 是 [(编号或空, 原文, 招名)]，整份换掉，撤回的也就没了。"""
-    LEARNED.update(id={i: n for i, _, n in rows if i}, text=[(core(t), n) for i, t, n in rows if not i], names=frozenset((n for *_, n in rows)))
+def ordinary(text):
+    """审核定了不是绝招的里面有没有这一句。"""
+    c = LEARNED['plain_text'] and core(text)
+    return any((alike(c, k) for k in LEARNED['plain_text']))
+
+def tame(name, kind=None):
+    """按普通招处理：不报大字，不放特效，动作照兵器来。"""
+    return {'id': None, 'name': name, 'style': None, 'ult': False, 'kind': kind}
+
+def learn(rows, plain=()):
+    """rows 是 [(编号或空, 原文, 招名)]，plain 是不算绝招的 [(编号或空, 原文)]；整份换掉，撤回的也就没了。"""
+    LEARNED.update(id={i: n for i, _, n in rows if i}, text=[(core(t), n) for i, t, n in rows if not i], names=frozenset((n for *_, n in rows)), plain=frozenset((i for i, _ in plain if i)), plain_text=[core(t) for i, t in plain if not i])
 try:
     KINDS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pfm.json'), encoding='utf8'))['arts']
 except (OSError, ValueError, KeyError):
