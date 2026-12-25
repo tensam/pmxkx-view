@@ -5,7 +5,7 @@
 **第一步，在你自己的电脑上：** 像平时那样登录到挂游戏的那台服务器，粘贴这一行，回车：
 
 ```
-{ s=$(curl -fsSL --connect-timeout 8 -m 30 https://pmxkx.com/get/install.sh) || s=$(curl -fsSL --connect-timeout 8 -m 30 https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh) || s=$(curl -fsSL --connect-timeout 8 -m 30 https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@f0d8f77e2b354894b50260f1597514e720dd2507/install.sh) || s='echo 安装程序下载不了，什么都没有改动。过几分钟再粘贴一次。还不行，就请发给你这一行的人把 install.sh 和安装包发来，放进同一个文件夹，在那里把这一行最后的 bash 换成 bash install.sh 再运行。'; printf '%s\n' "$s"; } | bash
+{ s=$(curl -fsSL --connect-timeout 8 -m 30 https://pmxkx.com/get/install.sh) || s=$(curl -fsSL --connect-timeout 8 -m 30 https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh) || s=$(curl -fsSL --connect-timeout 8 -m 30 https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@fffe80f46251054d324019ec64bcf3722418537f/install.sh) || s='echo 安装程序下载不了，什么都没有改动。过几分钟再粘贴一次。还不行，就请发给你这一行的人把 install.sh 和安装包发来，放进同一个文件夹，在那里把这一行最后的 bash 换成 bash install.sh 再运行。'; printf '%s\n' "$s"; } | bash
 ```
 
 它会用一句话说明要做什么，输入 `y` 回车。等一两分钟，屏幕上会出现“装好了”和一个网址。
