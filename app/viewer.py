@@ -26,7 +26,7 @@ FRAME = struct.Struct('>IcI')
 PROMPT = re.compile(r'^(?:> ?)+')
 NAME = re.compile(r'姓\s*名：')
 KEEP_EVENTS, KEEP_CHARS = 5000, 20
-TYPES = {'.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8'}
+TYPES = {'.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8'}
 dumps = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
 
 

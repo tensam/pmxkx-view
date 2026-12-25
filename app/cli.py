@@ -364,7 +364,26 @@ def boot():
         if p and p.returncode == 0: return True
         disk.drop(UNIT)
     alive = any(n in ('cron', 'crond', 'busybox') for n in map(comm, filter(str.isdigit, os.listdir('/proc'))))
-    return alive and "'" not in me and '%' not in me and cron(table())
+    if "'" in me or '%' in me: return False
+    return alive and cron(table()) or 'microsoft' in os.uname().release.lower() and hook(True)
+
+
+def hook(on):
+    """Windows 里的 Linux（WSL）多半没有定时表：在登录时读的那个文件末尾加一行，一打开窗口就叫起来。on 是假的：去掉那一行，别的原样留着。"""
+    names = [os.path.expanduser('~/' + n) for n in ('.bash_profile', '.bash_login', '.profile', '.zprofile')]; me = os.path.join(DIR, 'now/pmxkx-view')
+    try:
+        if on: import pwd
+        if on and pwd.getpwuid(os.getuid()).pw_shell.endswith('/zsh'): names = names[3:]
+        elif on: names = [n for n in names[:3] if os.path.exists(n)][:1] or names[2:3]
+        for p in names:
+            old = open(p, 'rb').read() if os.path.exists(p) else b''; keep = [l for l in old.splitlines(True) if not l.rstrip().endswith(MARK.encode())]
+            if on: keep += [b'' if not keep or keep[-1].endswith(b'\n') else b'\n', ("[ ! -f '%s' ] || (/bin/sh '%s' _keep >/dev/null 2>&1 &) %s\n" % (me, me, MARK)).encode('utf-8', 'surrogateescape')]
+            now = b''.join(keep)
+            if now == old: continue
+            if not now: disk.drop(p); continue
+            with open(p, 'r+b' if old else 'wb') as f: f.write(now); f.truncate()
+        return True
+    except (OSError, KeyError): return False
 
 
 def table():
@@ -383,15 +402,16 @@ def uninstall(a):
     sure('--yes' in a, '卸载'); conf = get('conf') or {}
     if not halt(): die('没能停下来，所以没有卸载，过一会儿再试一次。')
     import find, route
-    left = find.restore(get('scripts') or [])
+    was = get('scripts') or []; left = find.restore(was)
     if os.path.exists(UNIT) and os.geteuid() == 0: quietly('systemctl', 'disable', 'pmxkx-view'); disk.drop(UNIT); quietly('systemctl', 'daemon-reload'); quietly('systemctl', 'reset-failed', 'pmxkx-view')
-    cron()
+    cron(); hook(False)
     if route.root() and route.there(): die('接线没有撤干净，先没有删，重启一次服务器再卸载。')
     link = conf.get('link')
     if link and os.path.islink(link) and os.readlink(link).startswith(DIR + '/'): disk.drop(link)
     os.chdir('/'); shutil.rmtree(DIR); print('已卸载，什么都没留下。在游戏里重新登录一次，就和原来一样了。')
     for p, r in left:
-        if r != 'ok': print('这个脚本你后来改过，没有全部还原，请自己看一下游戏地址：%s%s' % (p, '\n（原来的那份在 %s.pmxkx-bak ）' % p if os.path.exists(p + '.pmxkx-bak') else ''))
+        b = next((x.get('bak') for x in was if x['file'] == p), None) or p + '.pmxkx-bak'
+        if r != 'ok': print({'part': '这个脚本你后来改过，拿不准的地方没有动，请自己看一下，里面写着 127.0.0.1 的要换回原来的游戏地址：', 'stuck': '这个脚本现在写不进去，没有还原，请自己把里面的 127.0.0.1 换回原来的游戏地址：', 'gone': '这个脚本已经不在原来的地方了。挪到了别处的话，请自己把里面的 127.0.0.1 换回原来的游戏地址：'}[r] + p + ('\n（原来的那份在 %s ）' % b if os.path.exists(b) else ''))
     if conf.get('how') == 'manual': print('记得把客户端里的游戏地址改回 %s 。' % '、'.join(conf.get('servers') or ['原来的']))
 
 

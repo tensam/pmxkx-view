@@ -3,6 +3,7 @@ from veil import Veil, track
 QUEUE, RECENT, BATCH, EVERY, BEHIND = (200, 200, 60, 0.5, 600)
 KEYS = ('conn', 'linked', 'hero', 'vitals', 'room', 'people', 'equip', 'cards', 'time', 'sky', 'mission', 'posture', 'combat', 'effects', 'sheet', 'today', 'party', 'maze')
 FRESH = 600
+STUCK, SLOW = (150, 420)
 SHOW, LAST, PLAY = (2, 12, 60)
 WORN = ('armor', 'cloth', 'head', 'cloak', 'belt', 'hands')
 
@@ -34,6 +35,7 @@ class Role:
         self.c, self.raw, self.viewers = (cleaner, {}, set())
         self.veil, self.track, self.lines, self.pend = (Veil(), None, collections.deque(maxlen=RECENT), [])
         self.woe = None
+        self.stir = 0
         self.duel, self.acts = (None, collections.deque(maxlen=PLAY))
 
     def snapshot(self):
@@ -116,14 +118,22 @@ class Role:
         if not up:
             b['bad'] = woe if woe in ('drop', 'death') else None
         else:
-            k, m, f = ({a['kind'] for a in (self.track or {}).get('alarms') or [] if a['ts'] and 0 <= now - a['ts'] < FRESH}, c.mission(s.get('mission')) or {}, (s.get('combat') or {}).get('enemy'))
+            t = self.track or {}
+            al = [(x['kind'], now - x['ts']) for x in t.get('alarms') or [] if x['ts'] and 0 <= now - x['ts'] < FRESH]
+            k = {x for x, _ in al}
+            idle = not (s.get('combat') or {}).get('enemy') and s.get('posture') not in ('meditate', 'sleep')
+            done = (t.get('prev') or {}).get('at')
+            stuck = idle and any((x == 'still' and now - ago > self.stir or (x in ('repeat', 'bounce') and ago < STUCK and done and (now - done > SLOW)) for x, ago in al))
+            m, f = (c.mission(s.get('mission')) or {}, (s.get('combat') or {}).get('enemy'))
             hp = min(100, max(5, int(round(q['cur'] / q['max'] * 20)) * 5)) if q.get('max') and q.get('cur') is not None and (q['max'] > 0) else None
-            b.update({'hp': hp, 'job': m.get('name'), 'goal': m.get('target'), 'foe': c.foe(f.get('name')) if f else None, 'pose': s.get('posture') if s.get('posture') in ('meditate', 'sleep') else None, 'mates': [x['name'] for x in c.party(s.get('party'))['mates'] if not x['me']][:4], 'bad': woe if woe in ('death', 'faint') else 'low' if hp is not None and hp <= 20 else 'stuck' if k & {'still', 'repeat', 'bounce'} else 'lost' if 'lost' in k else None})
+            b.update({'hp': hp, 'job': m.get('name'), 'goal': m.get('target'), 'foe': c.foe(f.get('name')) if f else None, 'pose': s.get('posture') if s.get('posture') in ('meditate', 'sleep') else None, 'mates': [x['name'] for x in c.party(s.get('party'))['mates'] if not x['me']][:4], 'bad': woe if woe in ('death', 'faint') else 'low' if hp is not None and hp <= 20 else 'stuck' if stuck else 'lost' if 'lost' in k else None})
         return {k: v for k, v in b.items() if v}
 
     def take(self, m):
         t, d = (m.get('type'), m.get('data'))
         was = self.raw and self.c.online(self.raw)['online']
+        if t in ('room', 'combat.start'):
+            self.stir = time.time()
         try:
             self.took(t, d)
         finally:

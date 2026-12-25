@@ -1,5 +1,6 @@
 
 import { $, el, api, num, clock } from './dom.js';
+import { back } from './drawer.js';
 import { BigMap, ready, areas } from './map.js';
 import { Mazes, mazeHere } from './maze.js';
 import { modeText } from './hud.js';
@@ -21,11 +22,11 @@ export function shoutView(members, flip) {
 }
 
 export class Panels {
-  constructor(app) { this.app = app; this.open = null; $('#tabs').append(...TABS.map(([k, n]) => el('button', { type: 'button', 'aria-pressed': 'false', 'data-k': k, onclick: () => this.toggle(k) }, n))); $('#shut').onclick = () => this.close(); addEventListener('keydown', e => { if (e.key === 'Escape' && this.open) this.close(); });
+  constructor(app) { this.app = app; this.open = null; $('#tabs').append(...TABS.map(([k, n]) => el('button', { type: 'button', 'aria-pressed': 'false', 'data-k': k, onclick: () => this.toggle(k) }, n))); if (!FRIEND) $('#tabs').append(el('button', { type: 'button', onclick: () => { location.href = 'film.html'; } }, '比武录像')); $('#shut').onclick = () => this.close(); addEventListener('keydown', e => { if (e.key === 'Escape' && this.open) this.close(); });
   }
   toggle(k) { this.open === k ? this.close() : this.show(k); }
-  close(quiet) { const k = this.open; if (!k) return; if (this.big) { this.big.close(); this.big = null; } if (this.maze) { this.maze.close(); this.maze = null; } if (this.gear) { this.gear.close(); this.gear = null; } if (k === 'raw') this.app.raw(false); this.open = null; this.sig = null; $('#scroll').hidden = true; $('#body').replaceChildren(); this.mark(); if (!quiet) { const b = $(k === 'party' ? '#party' : `#tabs [data-k=${k}]`); b && b.focus({ preventScroll: true }); } }
-  mark() { for (const b of $('#tabs').children) b.setAttribute('aria-pressed', String(b.dataset.k === this.open)); }
+  close(quiet) { const k = this.open; if (!k) return; if (this.big) { this.big.close(); this.big = null; } if (this.maze) { this.maze.close(); this.maze = null; } if (this.gear) { this.gear.close(); this.gear = null; } if (k === 'raw') this.app.raw(false); this.open = null; this.sig = null; $('#scroll').hidden = true; $('#body').replaceChildren(); this.mark(); if (!quiet) { const b = $(k === 'party' ? '#party' : `#tabs [data-k=${k}]`); back(b); } }
+  mark() { for (const b of $('#tabs').querySelectorAll('[data-k]')) b.setAttribute('aria-pressed', String(b.dataset.k === this.open)); }
   show(k) {
     if (this.open) this.close(true); this.open = k; this.mark(); const s = $('#scroll'); s.classList.toggle('wide', k === 'map' || k === 'team' || k === 'bag' || k === 'robot' || k === 'skill' || k === 'card' || k === 'today' || k === 'folk' || k === 'party'); s.classList.toggle('roomy', k === 'bag' || k === 'robot'); s.hidden = false; $('#scrollTitle').textContent = k === 'party' ? '组队中' : TABS.find(t => t[0] === k)[1]; $('#body').scrollTop = 0; this[k](); $('#shut').focus({ preventScroll: true });
   }

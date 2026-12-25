@@ -46,13 +46,14 @@ def free(first, host, step, taken=()):
 
 
 def look(o):
-    """看清楚情况，不动任何东西。→ (服务器地址们, 主要那个的 (地址, 端口), 脚本里的行, 用哪种办法)"""
+    """看清楚情况，不动任何东西。→ (服务器地址们, 主要那个的 (地址, 端口), 脚本里能改的行, 用哪种办法)。拿不准、不动的文件放在 o['doubt']"""
     import route
     live, dirs = find.running(); homes = {os.path.expanduser('~')} | dirs
     if route.root(): homes |= {'/root'} | {os.path.join('/home', d) for d in (os.listdir('/home') if os.path.isdir('/home') else ())}
     homes = {h for h in map(os.path.realpath, homes) if h != '/' and os.path.isdir(h)}; tops = [h for h in homes if not any(h != x and h.startswith(x + '/') for x in homes)]
-    rows = find.scripts(sorted(tops)); seen = list(dict.fromkeys(sorted(live) + [r[2:] for r in rows]))      # 正连着的最可信
+    now = find.used(); rows = find.scripts(sorted(tops), more=now); seen = list(dict.fromkeys(sorted(live) + [r[2:] for r in rows]))      # 正连着的最可信
     if o['server']: seen = [p for p in seen if p[0] == o['server']] + ([] if any(p[0] == o['server'] for p in seen) else [(o['server'], 5678)]) + [p for p in seen if p[0] != o['server']]
+    rows, o['doubt'] = find.sort_out(rows, now, dirs, tops)
     names = list(dict.fromkeys(p[0] for p in seen))[:8]; main = seen[0] if seen else None
     how = 'route' if route.root() and any(k.have() for k in route.KINDS) else 'script' if rows else 'manual'
     return names, main, rows, how
@@ -78,9 +79,24 @@ def rows_text(rows):
     return ''.join('  %s %s\n' % (p, '第 %s 行' % '、'.join(map(str, dict.fromkeys(n))) if len(n) < 6 else '一共 %d 处' % len(n)) for p, n in by.items())
 
 
+def doubt_text(o, rows):
+    """写着游戏地址、但拿不准的文件：说清楚不动它们，和怎么让它认出来。"""
+    xs = o.get('doubt') or []
+    if not xs: return ''
+    t = '\n下面这些里面也写着游戏地址，拿不准是不是平时在用的，不会动它们：\n' + ''.join('  %s（%s）\n' % x for x in xs[:8]) + ('  另外还有 %d 个。\n' % (len(xs) - 8) if len(xs) > 8 else '')
+    return t + ('有平时在用的，就像平时那样打开 TinTin++ 登录，再把安装那一行粘贴一次。\n' if rows else '要让它认出来：先不装，像平时那样打开 TinTin++ 登录，再把安装那一行粘贴一次。\n')
+
+
+def edit(rows, to):
+    """改脚本：先存记录再动文件。没改成的说清楚。→ 改了几个文件"""
+    was = cli.get('scripts') or []; done, bad = find.change(rows, to, lambda log: cli.put('scripts', log + was))
+    if bad: say('\n这几个脚本没有改成，原样没动：\n' + ''.join('  %s（%s）\n' % x for x in bad) + '把里面的游戏地址换成 127.0.0.1 ，后面的数字换成 %s 。' % '、'.join('%d（原来连 %s %d 的）' % (p, h, g) for (h, g), p in to.items()))
+    return len(done)
+
+
 def agree(o, names, rows, how):
     """→ 问来的服务器地址（没问就是 None）。不答应就退出。"""
-    text = '\n' + WHAT + (cli.public_text(o['pass']) if o['pass'] else '') + ('\n要把脚本里的游戏地址改成先到小程序，一共这几行（先备份，卸载时还原）：\n%s' % rows_text(rows) if how == 'script' else '')
+    text = '\n' + WHAT + (cli.public_text(o['pass']) if o['pass'] else '') + ('\n要把脚本里的游戏地址改成先到小程序，一共这几行（只动地址那几个字，先备份，卸载时还原）：\n%s' % rows_text(rows) if how == 'script' else '') + (doubt_text(o, rows) if how != 'route' else '')
     if names:
         if o['yes']: say(text); return None
         x = cli.ask(text + '\n输入 y 回车就开始装： ')
@@ -127,7 +143,7 @@ def again(o, DIR):
     if k and not (j and (j['site'], j['code']) == (k['site'], k['code']) and (cli.get('guard') or {}).get('joined') == 'on'):
         same = j and j['site'] == k['site']                       # 已经答应过公开到这个网页的，换码、重试都不用再问
         x = True if o['yes'] or same else cli.ask(cli.public_text(k) + '\n输入 y 回车就加入： ')
-        if x is None: cli.die(cli.public_text(k) + '\n没有加入：要你点头才行。把那一行最后的 bash 换成 bash -s -- --yes 再运行一次。')
+        if x is None: cli.die(cli.public_text(k) + '\n没有加入：要你点头才行。把那一行最后的 sh 换成 sh -s -- --yes 再运行一次。')
         if x: cli.enter(k)
         else: say('没有加入，别的照旧。')
     cli.guarding() or cli.launch(); rise(DIR); finish(o, conf); say(); cli.start([])
@@ -144,11 +160,11 @@ def rise(DIR):
 
 def finish(o, conf):
     """脚本里还有直接连游戏的地方（上次没装完，或者旧版没认出来）：画面好了就补上，不然角色不经过小程序。"""
-    if conf.get('how') != 'script' or not cli.ready(30): return
+    if conf.get('how') == 'route' or not cli.ready(30): return
     to = {(h, g): p for p, h, g in conf['listen']}; rows = [r for r in look(o)[2] if r[2:] in to]
     if not rows: return
     if not o['yes'] and not cli.ask('\n脚本里还有直接连游戏的地方，角色不会出现在画面里。要改成先到小程序（先备份，卸载时还原）：\n%s\n输入 y 回车就改： ' % rows_text(rows)): return say('脚本没有改，角色暂时不会出现在画面里。要改就把那一行再粘贴一次。')
-    cli.put('scripts', find.change(rows, to) + (cli.get('scripts') or [])); say('脚本改好了。')
+    if edit(rows, to): conf['how'] = 'script'; cli.put('conf', conf); say('脚本改好了。')
 
 
 def leave_old(DIR, yes):
@@ -208,8 +224,7 @@ def main(args):
             how = conf['how'] = 'script' if rows else 'manual'; cli.put('conf', conf)
             if rows and not o['yes'] and not cli.ask('\n这台服务器不让小程序直接接上游戏，要改一下脚本里的游戏地址（先备份，卸载时还原）：\n%s\n输入 y 回车就改： ' % rows_text(rows)): how = conf['how'] = 'manual'; cli.put('conf', conf)
     if how == 'script':
-        done = find.change(rows, {(h, g): p for p, h, g in listen}); cli.put('scripts', done)
-        if not done: how = conf['how'] = 'manual'; cli.put('conf', conf)
+        if not edit(rows, {(h, g): p for p, h, g in listen}): how = conf['how'] = 'manual'; cli.put('conf', conf)
     url = None
     if conf['share'] == 'link' and not (k and cli.entered()):
         if k:

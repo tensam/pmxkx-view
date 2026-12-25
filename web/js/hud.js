@@ -16,8 +16,8 @@ const bars = [['qi', '气血', '#b5382a'], ['jing', '精神', '#2f7f95'], ['neil
 function vitals(v) {
   if (same('vitals', v)) return; const box = $('#bars');
   if (!box.children.length) for (const [k, n, c] of bars) { const b = el('div', { class: 'bar', id: 'b-' + k }, el('span', {}, n), el('i', {}, el('u'), el('em'))); b.style.setProperty('--c', c); box.append(b); }
-  for (const [k] of bars) { const x = v && v[k], b = $('#b-' + k), p = x && x.max ? Math.min(1, x.cur / x.max) : 0; b.querySelector('u').style.transform = `scaleX(${p})`; b.querySelector('em').textContent = x && x.cur != null ? `${num(x.cur)} / ${num(x.max)}` : FRIEND ? '输入 hp 后显示' : '未知'; b.classList.toggle('low', !!x && x.max > 0 && p < .4 && k !== 'neili'); }
-  const f = x => x && x.cur != null ? num(x.cur) : '未知'; $('#small').textContent = v && !(FRIEND && !v.pot && !v.food) ? `随身潜能 ${f(v.pot)}　食物 ${f(v.food)}　饮水 ${f(v.water)}` : '';
+  for (const [k] of bars) { const x = v && v[k], b = $('#b-' + k), p = x && x.max ? Math.min(1, x.cur / x.max) : 0; b.querySelector('u').style.transform = `scaleX(${p})`; b.querySelector('em').replaceChildren(...x && x.cur != null ? [num(x.cur), el('s', {}, ` / ${num(x.max)}`)] : [FRIEND ? '输入 hp 后显示' : '未知']); b.classList.toggle('low', !!x && x.max > 0 && p < .4 && k !== 'neili'); }
+  const f = x => x && x.cur != null ? num(x.cur) : '未知'; $('#small').replaceChildren(...v && !(FRIEND && !v.pot && !v.food) ? [el('s', {}, ...bars.map(([k, n]) => el('span', {}, `${n} ${f(v[k])} / ${v[k] && v[k].max ? num(v[k].max) : '未知'}`))), `随身潜能 ${f(v.pot)}　食物 ${f(v.food)}　饮水 ${f(v.water)}`] : []);      // 三条的完整数字只在手机的抽屉里写
 }
 
 function tips(s) {

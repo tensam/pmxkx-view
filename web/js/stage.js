@@ -20,7 +20,7 @@ export class Stage {
   constructor(cv, calm = false) {
     this.cv = cv; this.c = cv.getContext('2d'); this.calm = calm; this.fx = new Fx(); this.lo = canvas(8, 8); this.men = canvas(8, 8); this.old = canvas(8, 8); this.t = 0; this.real = 0; this.t0 = performance.now(); this.last = 0; this.hold = 0;
     this.hero = { key: 'me', x: 320, y: FOOT, tx: 320, ty: FOOT, face: 1, base: 'stand', dress: heroDress({}, {}), name: '' }; this.arms = {};
-    this.actors = new Map(); this.main = { queue: new Queue(), beat: null }; this.tracks = new Map(); this.by = {}; this.shouts = new Map(); this.sideAt = this.sideFrom = -99; this.grouped = false; this.scene = null; this.pend = null; this.trans = null; this.lastSwap = -9; this.lastRoom = -9; this.combat = false; this.foe = null; this.fade = null; this.extra = 0; this.named = {}; this.dual = {};
+    this.actors = new Map(); this.main = { queue: new Queue(), beat: null }; this.tracks = new Map(); this.by = {}; this.shouts = new Map(); this.sideAt = this.sideFrom = -99; this.grouped = false; this.scene = null; this.pend = null; this.trans = null; this.lastSwap = -9; this.lastRoom = -9; this.combat = false; this.foe = null; this.fade = null; this.extra = 0; this.named = {}; this.dual = {}; this.hear = null;
     onLoad(() => { this.dirty = true; }); sheet('fx');   // 特效图先载好，免得第一招放空
     if (document.fonts) document.fonts.load('12px FusionPx', '江湖').then(() => { this.dirty = true; }).catch(() => {});
     this.resize(); new ResizeObserver(() => this.resize()).observe(cv);
@@ -35,13 +35,20 @@ export class Stage {
   crowd() { const t = this.t; return t - this.sideAt < FRESH && (this.grouped || this.combat || t - this.sideFrom > .8); }   // 换对手的空当不算散场
   resize() {
     const w = this.cv.clientWidth || 1, h = this.cv.clientHeight || 1, d = Math.min(devicePixelRatio || 1, 3, 2600 / w), cw = this.cv.width = R(w * d), ch = this.cv.height = R(h * d);
-    this.Z = Math.max(1, R(ch / 290), Math.ceil(cw / W), Math.ceil(ch / H)); this.vw = Math.ceil(cw / this.Z); this.vh = Math.ceil(ch / this.Z); this.top = H - this.vh; this.u = Math.max(1, Math.ceil(d - .2), R(this.Z / 2));   // u：字号是 12 的几倍
+    // 手机竖屏画面又窄又高：取盖得住的最小倍数，左右多看一点；比背景高出来的几行（不到 20）由天空补上
+    this.Z = w <= 640 && h > w ? Math.max(1, Math.ceil(cw / W), Math.ceil(ch / (H + 20))) : Math.max(1, R(ch / 290), Math.ceil(cw / W), Math.ceil(ch / H)); this.vw = Math.ceil(cw / this.Z); this.vh = Math.ceil(ch / this.Z); this.top = H - this.vh; this.u = Math.max(1, Math.ceil(d - .2), R(this.Z / 2));   // u：字号是 12 的几倍
     for (const q of [this.lo, this.men]) { q.width = this.vw; q.height = this.vh; } this.dirty = true;
     if (this.scene) { this.relay(); this.hero.x = this.hero.tx = this.home(); for (const a of this.actors.values()) if (!a.gone) a.x = a.tx = this.slotX(a.slot, a); if (this.combat || this.grouped) this.square(true); }
   }
 
+  // ---- 声音 ----
+  // 演到了才出声：谁在听（sound.js）由外面接上。d 是哪一拍，a 是声音从谁身上来
+  sing(what, a, d = {}, wait = 0) { if (this.hear && a) this.hear(what, d, (a.x - this.home()) / Math.max(1, this.vw / 2), wait); }
+  noise(b, more) { const a = b.a, w = a && (a === this.hero ? this.held : a.p && a.p.weapon), v = b.d && (b.d === this.hero ? this.held : b.d.p && b.d.p.weapon); return { kind: b.kind, arm: w && w.kind, guard: v && v.kind, beast: b.beast, ult: b.ult && !b.follow, dual: b.style === 'dual' || b.twice, foe: b.side ? this.sideOf(a) > 0 : b.by === 'enemy', ...more }; }
+
   // ---- 模型 ----
-  snapshot(s) {
+  snapshot(s) { const f = this.hear; this.hear = null; try { this.lay(s); } finally { this.hear = f; } }
+  lay(s) {
     this.s = s; this.setTime(s.time); this.sky = s.sky || {}; this.queue.clear(); this.beat = null; this.calmDown(); this.fx.clear(); this.combat = false; this.foe = null; this.actors.clear(); this.trans = null; this.pend = null; this.pendPeople = null; this.ending = null; this.banner = null; this.dual = {}; this.mission = s.mission;
     const h = this.hero; h.name = (s.hero && s.hero.name) || ''; this.held = this.arm = this.suitSig = this.emptyAt = null; this.suit(s.hero, s.equip); h.act = null; h.rim = null; h.base = 'stand'; h.markId = (h.markId || 0) + 1;
     this.enter(s.room); this.place(s.people || [], true); this.posture(s.posture); h.fell = -9; if (s.combat && s.combat.enemy) this.fight(s.combat.enemy, true);
@@ -107,7 +114,7 @@ export class Stage {
   calmDown() { this.tracks.clear(); this.by = {}; this.shouts.clear(); this.sideAt = this.sideFrom = -99; this.grouped = false; }
   fights(a) { return a === this.foe || a.team && this.t - (a.fought ?? -99) < FRESH || this.t - (a.at ?? -99) < FRESH; }
   inner(a, phase, name) {
-    const e = INNER[phase]; if (!a || !e) return; const t = this.t; this.fx.inner(e, a, t, this.calm); if (e.glow) a.rim = { col: colorsOf(e.color)[1], to: t + e.glow }; else if (phase === 'end') a.rim = null;
+    const e = INNER[phase]; if (!a || !e) return; const t = this.t; if (phase === 'up' || phase === 'shield' || phase === 'heal') this.sing('inner', a); this.fx.inner(e, a, t, this.calm); if (e.glow) a.rim = { col: colorsOf(e.color)[1], to: t + e.glow }; else if (phase === 'end') a.rim = null;
     if (name && phase !== 'breath') this.fx.word(name, a.x, a.y - 96, t, colorsOf(e.color)[0], { tag: 'inner' + a.key, dur: 1.4 });
   }
 
@@ -126,7 +133,7 @@ export class Stage {
     if (big.length) this.change(h); this.newGear = [...(this.t - (this.gearAt ?? -9) < 1.5 ? this.newGear || [] : []), ...on.map(k => now[k])]; this.gearAt = this.t; const l = this.newGear; this.fx.word('换上 ' + (l.length > 2 ? `${l.at(-1)} 等 ${l.length} 件` : l.join('、')), h.x, h.y - 98, this.t, '#ffe08a', { tag: 'gear', dur: 1.6 });
   }
   change(a) { a.changed = this.t; if (!this.calm) this.fx.burst(14, 'steel', a.x, a.y - 30, this.t, { rx: 26, ry: 50, an: -1.57, spread: .5, v0: 10, v1: 45, g: -30, l0: .3, l1: .7 }); }
-  drop(a) { if (a.base !== 'faint') { a.base = 'faint'; a.fell = this.t; a.act = null; if (!this.calm) this.fx.burst(9, 'steel', a.x, a.y - 2, this.t + .34, { rx: 40, ry: 2, an: -1.57, spread: 2.4, v0: 8, v1: 40, g: 60 }); } }
+  drop(a) { if (a.base !== 'faint') { a.base = 'faint'; a.fell = this.t; a.act = null; this.sing('fall', a, { main: a === this.hero || a === this.foe, foe: a !== this.hero }); if (!this.calm) this.fx.burst(9, 'steel', a.x, a.y - 2, this.t + .34, { rx: 40, ry: 2, an: -1.57, spread: 2.4, v0: 8, v1: 40, g: 60 }); } }
   posture(p) {
     this.pos = p; const h = this.hero, m = this.mission && this.mission.id, sit = /^(research|learn|practice|full_force|dazuo|jingzuo|tuna|study)$/.test(m || '') && p === 'stand';
     if (p === 'faint' || p === 'sleep') this.drop(h); else h.base = p === 'fight' ? 'guard' : p === 'meditate' || sit ? 'meditate' : this.combat ? 'guard' : 'stand';
@@ -190,6 +197,7 @@ export class Stage {
     if (this.combat) this.square(); else { this.hero.tx = this.home(); this.hero.ty = FOOT; for (const a of this.actors.values()) if (!a.gone) a.tx = this.slotX(a.slot, a); }
   }
   finish(d) {
+    if (d.result === 'win') this.sing('win', this.hero); else if (d.result === 'faint' || d.result === 'death') this.sing('lose', this.hero);
     this.ending = null; const f = this.foe; this.hero.marks = (this.hero.marks || []).filter(m => m.long); if (f) { f.marks = []; f.rim = null; if (d.result === 'win') { this.drop(f); if (f.extra) f.gone = { t: this.t + .8, dead: true }; } else if (f.base !== 'faint') { f.base = 'stand'; if (f.extra) f.gone = { t: this.t }; } }
     for (const a of this.actors.values()) if (a.extra && a !== f && !a.gone && !(this.grouped && this.fights(a))) a.gone = { t: this.t };
     this.combat = false; this.foe = null; this.queue.settle(); if (d.result === 'faint' || d.result === 'death') this.drop(this.hero); else if (this.hero.base !== 'faint') this.posture(this.pos === 'fight' ? 'stand' : this.pos);
@@ -204,7 +212,7 @@ export class Stage {
     if (o) { const g = this.vw * .34; h.x += o.side === 'left' ? -g : o.side === 'right' ? g : (o.f - .5) * g * 1.4; h.y = o.side === 'back' ? HZ + 50 : o.side === 'front' ? FOOT + 34 : FOOT; } this.lastSwap = this.t;
   }
   swap(fast) {
-    const r = this.pend; this.pend = null; if (!r) return;
+    const r = this.pend; this.pend = null; if (!r) return; if (fast) this.sing('door', this.hero);
     if (fast && !this.calm && this.scene) { this.bare = true; this.draw(this.t, 0); this.bare = false; }   // 淡出用的旧画面不带路牌
     if (this.ending) this.finish(this.ending.d); this.combat = false; this.foe = null; for (const T of this.tracks.values()) { if (T.beat && T.beat.ult && !T.beat.side && !this.beat) this.beat = T.beat; this.queue.q.push(...T.queue.q.filter(b => !b.side)); } this.calmDown(); this.queue.settle(); this.actors.clear(); this.extra = 0; if (this.beat && !this.beat.ult) this.beat = null; if (!this.beat) this.fx.clear();
     if (fast && !this.calm) { this.old.width = this.vw; this.old.height = this.vh; this.old.getContext('2d').drawImage(this.lo, 0, 0); this.fade = this.t; }
@@ -219,7 +227,7 @@ export class Stage {
       if (same) { this.pend = null; this.room = r; const o = this.scene; if (Object.keys(o.exits).join() !== (r.exits || []).map(e => e.dir).join()) { const x = h.x, y = h.y; this.enter(r); h.x = x; h.y = y; if (this.combat) this.square(); } if (this.pendPeople) { this.place(this.pendPeople); this.pendPeople = null; } }
       else if (!this.trans && !busy && t - this.lastSwap > .6) {
         const e = this.scene && this.scene.exits[r.via]; if (this.ending) this.finish(this.ending.d);
-        if (this.quick || !e || r.maze && this.room && this.room.maze) this.swap(true); else { this.trans = { k: 'out', t, dur: .5, g: e.side === 'left' ? -1 : 1 }; h.tx = e.x; h.ty = e.y; const far = this.vw * .34; if (Math.abs(h.tx - h.x) > far) h.x = h.tx - Math.sign(h.tx - h.x) * far; }
+        if (this.quick || !e || r.maze && this.room && this.room.maze) this.swap(true); else { this.sing('door', this.hero); this.trans = { k: 'out', t, dur: .5, g: e.side === 'left' ? -1 : 1 }; h.tx = e.x; h.ty = e.y; const far = this.vw * .34; if (Math.abs(h.tx - h.x) > far) h.x = h.tx - Math.sign(h.tx - h.x) * far; }
       }
     }
     if (this.trans) { const T = this.trans, k = (t - T.t) / T.dur; if (T.k === 'out' && k >= 1) { this.swap(false); this.trans = { k: 'in', t, dur: .4, g: T.g }; } else if (T.k === 'in' && k >= 1) this.trans = null; }
@@ -229,7 +237,7 @@ export class Stage {
     for (const a of this.actors.values()) if (!a.sized && !bodyOf(a).wait) { a.sized = true; if (a.dress.species && !a.gone) { if (this.combat) this.square(); else a.tx = this.slotX(a.slot, a); if (t - a.born < 1 || a.born < 0) a.x = a.tx; } }   // 动物的图下载完才知道多宽，再站一次
     for (const a of [h, ...this.actors.values()]) {
       const dx = (a.tx ?? a.x) - a.x, dy = (a.ty ?? a.y) - a.y, L = Math.hypot(dx, dy * 2); a.walk = L > 1.5 && a.base !== 'faint'; if (a.walk) a.fast = a.fast && L > 6 || L > 58; else a.fast = false;
-      if (a.walk) { const k = Math.min(1, (this.trans ? 330 : a.fast ? 230 : 120) * dt / L); a.x += dx * k; a.y += dy * k; if (Math.abs(dx) > 1) a.face = Math.sign(dx); moving = true; if (a.fast && !this.calm && Math.random() < dt * 16) this.fx.burst(1, 'steel', a.x - a.face * 8, a.y - 1, t, { an: -1.57 - a.face * .8, spread: .8, v0: 10, v1: 30, g: 40 }); }
+      if (a.walk) { const k = Math.min(1, (this.trans ? 330 : a.fast ? 230 : 120) * dt / L); a.x += dx * k; a.y += dy * k; if (t > (a.tread ?? 0)) { a.tread = t + (this.trans ? .19 : a.fast ? .21 : .31); this.sing('step', a, { main: a === h, fast: a.fast, inside: this.scene && this.scene.inside }); } if (Math.abs(dx) > 1) a.face = Math.sign(dx); moving = true; if (a.fast && !this.calm && Math.random() < dt * 16) this.fx.burst(1, 'steel', a.x - a.face * 8, a.y - 1, t, { an: -1.57 - a.face * .8, spread: .8, v0: 10, v1: 30, g: 40 }); }
       else if (a === h) a.face = this.combat || this.grouped ? 1 : a.face; else a.face = a === this.foe || this.grouped && a.team === 'foe' ? -1 : this.grouped && a.team === 'ally' ? 1 : a.x > h.x ? -1 : 1;
       if (a.act && t > a.act.at + a.act.dur) a.act = null; if (a.rim && t > a.rim.to) a.rim = null; if (a.gone && t - a.gone.t > (a.gone.dead ? 2.4 : .9)) { this.actors.delete(a.key); this.tracks.delete(a); }
     }
@@ -244,11 +252,11 @@ export class Stage {
       T.queue.shift(); this.begin(n, T); b = n;
     }
     if (!b) return; const { p, a, d } = b, e = p.e, s = t - b.t0, n = p.shots * (b.twice ? 2 : 1);
-    if (!b.quiet && !b.swung && s >= p.strike - .08) { b.swung = 1; if (a.base !== 'faint') a.act = { name: 'strike', at: t, dur: Math.max(.3, Math.min(.6, p.hit - p.strike + .34)), pose: e.pose, i: b.i }; if (b.ult && !b.follow && e.shake && !this.calm) this.jolt(e.shake * .35); }
-    while (!b.quiet && (b.shot || 0) < n && s >= p.strike + p.gap * (b.shot || 0) * (b.twice ? .5 : 1)) this.fx.release(e, b, a, d, t, b.shot++, n);
+    if (!b.quiet && !b.swung && s >= p.strike - .08) { b.swung = 1; if (a.base !== 'faint') a.act = { name: 'strike', at: t, dur: Math.max(.3, Math.min(.6, p.hit - p.strike + .34)), pose: e.pose, i: b.i }; this.sing('swing', a, this.noise(b)); if (b.ult && !b.follow && e.shake && !this.calm) this.jolt(e.shake * .35); }
+    while (!b.quiet && (b.shot || 0) < n && s >= p.strike + p.gap * (b.shot || 0) * (b.twice ? .5 : 1)) { if (b.shot) this.sing('shot', a, this.noise(b)); this.fx.release(e, b, a, d, t, b.shot++, n); }
     if (!b.landed && s >= p.hit) {
       b.landed = 1; if (!b.quiet && e.shape !== 'self' && !b.hits.some(h => h.res === 'dodge' || h.res === 'parry')) this.fx.impact(e, b, a, d, t, this.calm);
-      if (!b.hits.length && !b.quiet && e.shape !== 'self') this.react(d, 'hit', .3, true); b.hits.forEach((h, i) => this.suffer(b, h, i * .06)); if (e.mark && !b.quiet && !b.hits.some(h => h.res === 'dodge')) this.fx.mark(e.mark, e.color, d, t, e.markLast, this.calm);
+      if (!b.hits.length && !b.quiet && e.shape !== 'self') { this.react(d, 'hit', .3, true); this.sing('hit', d, this.noise(b, { soft: true })); } b.hits.forEach((h, i) => this.suffer(b, h, i * .06)); if (e.mark && !b.quiet && !b.hits.some(h => h.res === 'dodge')) this.fx.mark(e.mark, e.color, d, t, e.markLast, this.calm);
       if (b.ult) { if (e.style === 'dual' || b.style === 'dual') this.dual[b.side ? a.key : b.by] = true; if (!this.calm && !b.follow && this.grouped) this.jolt(e.shake * .4); else if (!this.calm && !b.follow) { this.jolt(e.shake); this.hold = .07; this.flash = this.real; } }
     }
     if (s >= p.end) { b.over = 1; T.beat = null; }
@@ -258,7 +266,7 @@ export class Stage {
     if (e.near && b.d !== a) { const used = new Set(this.all().map(T => T.beat).filter(q => q && q !== b && q.lane != null && q.d !== q.a && q.a.x < q.d.x === a.x < b.d.x).map(q => q.lane)); b.lane = 0; while (used.has(b.lane)) b.lane++; }
     if (b.other) a.at = t; const tag = b.other || b.side ? a.key : b.by, dk = b.side ? a.key : b.by;
     if (this.dual[dk] && !b.other && b.style !== 'dual') { this.dual[dk] = false; b.twice = true; }
-    const many = this.grouped || b.side; if (many) this.shout(b, a); if (b.ult && !b.follow) { if (many) this.banner = null; else if (e.title) this.banner = { s: e.title, who: b.actor || a.name || '', col: colorsOf(e.color), at: this.real, dur: Math.max(.95, b.p.hit + .2), foe: !me, auto: b.auto }; else this.banner = null; if (!many) this.dim = { at: t, to: t + b.p.hit + .25, k: e.dim }; if (a.base !== 'faint') a.act = { name: 'charge', at: t, dur: b.p.strike, pose: e.pose }; this.fx.charge(e, a, t, b.p.charge, this.calm); }
+    const many = this.grouped || b.side; if (many) this.shout(b, a); if (b.ult && !b.follow) { if (many) this.banner = null; else if (e.title) this.banner = { s: e.title, who: b.actor || a.name || '', col: colorsOf(e.color), at: this.real, dur: Math.max(.95, b.p.hit + .2), foe: !me, auto: b.auto }; else this.banner = null; if (!many) this.dim = { at: t, to: t + b.p.hit + .25, k: e.dim }; if (a.base !== 'faint') a.act = { name: 'charge', at: t, dur: b.p.strike, pose: e.pose }; this.fx.charge(e, a, t, b.p.charge, this.calm); this.sing('charge', a, this.noise(b)); }
     else if (many) return;
     else if (b.auto && b.name) { const k = 'auto' + tag + b.name; if (t - (this.named[k] ?? -9) > AUTO.every) { this.named[k] = t; this.fx.word(b.name, a.x, a.y - over(a, 116), t, me ? colorsOf(e.color)[1] : '#ff9583', { tag: 'auto' + tag, dur: AUTO.last, big: AUTO.big, auto: true }); } }
     else { const s = b.name || (b.ult ? e.title : null); if (s && (b.ult || t - (this.named[tag] ?? -9) > .5)) { this.named[tag] = t; this.fx.word(s + (b.n > 2 ? ` ×${b.n}` : ''), a.x, a.y - over(a, 100), t, !me ? b.ult ? '#ff9583' : '#ffc9b8' : b.ult ? colorsOf(e.color)[1] : '#ffeeb4', { tag: 'name' + tag, dur: b.ult ? .8 : 1, big: b.ult ? 1.6 : 1 }); } }
@@ -273,7 +281,7 @@ export class Stage {
   jolt(k) { this.shake = { at: this.real, k }; }
   react(d, name, dur, soft) { if (d.base === 'faint' || !d.dress) return; if (this.beatOf(d)) return; d.act = { name, at: this.t, dur, soft }; }
   suffer(b, h, wait) {
-    h.shown = 1; const d = b.d, t = this.t + wait, r = h.res || (h.dmg ? 'hit' : null), me = d === this.hero, w = RESULT[r]; if (!d) return;
+    h.shown = 1; const d = b.d, t = this.t + wait, r = h.res || (h.dmg ? 'hit' : null), me = d === this.hero, w = RESULT[r]; if (!d) return; this.sing(r === 'control' ? 'bound' : r, d, this.noise(b, { crit: h.dmg && h.dmg.crit }), wait);
     if (r === 'dodge') { this.react(d, 'dodge', .45); this.fx.burst(this.calm ? 0 : 6, 'steel', d.x, d.y - 4, t, { an: -1.57, spread: 2.6, v0: 20, v1: 60 }); } else if (r === 'parry') { this.react(d, 'parry', .45); this.fx.play(w.sprite, w.color, d.x, d.y, t, w.last, { size: w.size, mid: d.mid }); if (!this.calm) this.fx.burst(w.sparks, w.color, d.x - (d.face || -1) * -12, d.y - (d.mid ?? 42) - 2, t); } else if (r === 'control') { this.react(d, 'bound', 1); this.fx.mark(w.mark, w.color, d, t, w.markLast, this.calm); } else if (r === 'hit') this.react(d, 'hit', b.ult ? .55 : .34);
     if (w && w.word) this.fx.word(w.word, d.x, d.y - over(d, 92), t, colorsOf(w.color)[0], { big: 1.2, dur: .7 });
     if (h.name) this.fx.word(h.name, d.x, d.y - over(d, 136), t, me || d.team === 'ally' ? '#ffeeb4' : '#ffc9b8', { tag: 'guard' + d.key, big: AUTO.big, dur: 1.2 });   // 有名字的招架：名字写在“挡”上面（“挡”会往上飘 20），不像绝招那样放大字
@@ -316,8 +324,8 @@ export class Stage {
   }
   draw(t, dt) {
     const { vw, vh, top, Z, calm } = this, s = this.scene, h = this.hero, c = this.lo.getContext('2d'), m = this.men.getContext('2d'), g = this.ground(), wx = this.sky && this.sky.weather; this.cam = clamp(R(this.home() - vw / 2), 0, Math.max(0, W - vw)); const cam = this.cam;
-    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.imageSmoothingEnabled = m.imageSmoothingEnabled = false; if (g) c.drawImage(g.cv, -cam, -top); else { c.fillStyle = s.inside ? '#2c2622' : '#5f7f86'; c.fillRect(0, 0, vw, HZ - top); c.fillStyle = s.inside ? '#4a3c30' : '#6d7a56'; c.fillRect(0, HZ - top, vw, vh); }
-    if (this.prev) { const k = (t - this.bdAt) / .5; if (k < 1) { c.globalAlpha = 1 - k; c.drawImage(this.prev.cv, -cam, -top); c.globalAlpha = 1; } else this.prev = null; }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.imageSmoothingEnabled = m.imageSmoothingEnabled = false; const back = q => { c.drawImage(q, -cam, -top); if (top < 0) c.drawImage(q, 0, 0, q.width, 1, -cam, 0, q.width, -top); }; if (g) back(g.cv); else { c.fillStyle = s.inside ? '#2c2622' : '#5f7f86'; c.fillRect(0, 0, vw, HZ - top); c.fillStyle = s.inside ? '#4a3c30' : '#6d7a56'; c.fillRect(0, HZ - top, vw, vh); }
+    if (this.prev) { const k = (t - this.bdAt) / .5; if (k < 1) { c.globalAlpha = 1 - k; back(this.prev.cv); c.globalAlpha = 1; } else this.prev = null; }
     const D = this.dim, dim = D ? D.k * clamp((t - D.at) / .15, 0, 1) * clamp((D.to + .3 - t) / .3, 0, 1) : 0; if (D && t > D.to + .3) this.dim = null;
     // 走路换场时整块路牌都不画：字写在大画布上，盖不住也擦不掉，单剩一块空木板更难看
     const signs = this.trans || this.bare ? [] : this.clear(this.signs(s)); for (const q of signs) this.board(c, q); if (dim) { c.fillStyle = `rgba(9,6,22,${dim})`; c.fillRect(0, 0, vw, vh); }
@@ -342,15 +350,18 @@ export class Stage {
     if (b && b.ult && Math.abs(a.ox) > 6) for (const q of [.6, .3]) drawFigure(m, a, t, a.x + a.ox * q, y, { ghost: colorsOf(b.p.e.color)[1], fade: q * .6 }); if (b && b.twice) for (const q of [-1, 1]) drawFigure(m, a, t, x + q * 15, y - 3, { ghost: '#8fe0ff', fade: .5 });
     drawFigure(m, a, t, x, y, o);
   }
-  // 组队时场子中间都是人和招名，挡着他们的路牌先收起来，打完再立
+  // 单打时两人之间那一段：出招会扑过去，牌子立在中间一定被踩到
+  lane() { const a = this.hero, b = this.foe; if (!this.combat || this.grouped || !b || b.gone) return null; const X = [a, b].map(q => (q.tx ?? q.x) - this.cam), Y = [a, b].map(q => (q.ty ?? q.y) - this.top); return [Math.min(...X) - 16, Math.min(...Y) - 70, Math.max(...X) + 16, Math.max(...Y) + 4]; }
+  // 组队时场子中间都是人和招名，挡着他们的路牌先收起来，打完再立；单打时躲不开的也收
   clear(signs) {
+    const L = this.lane(); if (L) signs = signs.filter(q => q.X >= L[2] || q.X + q.w <= L[0] || q.y >= L[3] || q.y + q.hh <= L[1]);
     if (!this.grouped) return signs; const men = [this.hero, ...this.actors.values()].filter(a => a === this.hero || this.fights(a)), X = men.map(a => (a.tx ?? a.x) - this.cam), Y = men.map(a => (a.ty ?? a.y) - this.top), l = Math.min(...X) - 24, r = Math.max(...X) + 24, t = Math.min(...Y) - 120, b = Math.max(...Y) + 6;
     return signs.filter(q => q.X + q.w < l || q.X > r || q.y + q.hh < t || q.y > b);
   }
   // 路牌摆哪儿：先照出口方位，再躲开面板、人物和别的牌子；原来的地方还空着就不挪，免得跳来跳去
   signs(s) {
     const C = this.c, { Z, u, cam, top, vw, vh } = this, hh = Math.ceil(u * 12 / Z) + 6, k = this.cv.width / (this.cv.clientWidth || 1) / Z, hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-    const ui = (this.blocks || []).map(b => [b[0] * k - 2, b[1] * k - 2, b[2] * k + 2, b[3] * k + 2]), men = [this.hero, ...this.actors.values()].filter(a => !a.gone).map(a => { const x = (a.tx ?? a.x) - cam, y = a.y - top, w = this.combat && a !== this.hero && a !== this.foe ? 14 : Math.max(16, a.dress.species ? bodyOf(a).half : 0, a.name.length * u * 6 / Z); return [x - w, y - heightOf(a) - 14, x + w, y + 4]; }), done = [];
+    const ui = (this.blocks || []).map(b => [b[0] * k - 2, b[1] * k - 2, b[2] * k + 2, b[3] * k + 2]), men = [this.hero, ...this.actors.values()].filter(a => !a.gone).map(a => { const x = (a.tx ?? a.x) - cam, y = a.y - top, w = this.combat && a !== this.hero && a !== this.foe ? 14 : Math.max(16, a.dress.species ? bodyOf(a).half : 0, a.name.length * u * 6 / Z); return [x - w, y - heightOf(a) - 14, x + w, y + 4]; }), L = this.lane(), done = []; if (L) men.push(L);
     C.font = `${u * 12}px ${FONT}`;
     return Object.values(s.exits).map(e => {
       const w = Math.ceil(C.measureText(e.label).width / Z) + 10, side = e.side === 'left' || e.side === 'right', all = w + (side ? 7 : 0), ends = vh - hh - (e.side === 'front' ? 8 : 3), x0 = e.side === 'left' ? 4 : e.side === 'right' ? vw - 4 - all : clamp(R(e.sx - cam - w / 2), 4, vw - w - 4), y0 = clamp(e.sy - top - hh / 2, 8, ends) | 0;

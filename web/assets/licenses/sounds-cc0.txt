@@ -1,0 +1,21 @@
+sfx.mp3 / sfx.json: sound effects, cut, layered, levelled and re-encoded by tools/pack_sounds.py.
+All sources are released under CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
+Checked 2026-12-25. No attribution is required; the authors are listed with thanks.
+
+"Swishes Sound Pack" by artisticdude
+  https://opengameart.org/content/swishes-sound-pack
+"RPG Sound Pack" by artisticdude
+  https://opengameart.org/content/rpg-sound-pack
+"Battle Sound Effects" by artisticdude, submitted by Ogrebane (offered under several licences; used here under CC0)
+  https://opengameart.org/content/battle-sound-effects
+"37 hits/punches" by Independent.nu, submitted by qubodup
+  https://opengameart.org/content/37-hitspunches
+"20 Sword Sound Effects (Attacks and Clashes)" by StarNinjas
+  https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes
+  https://opengameart.org/users/starninjas
+"100 CC0 SFX #2" by rubberduck
+  https://opengameart.org/content/100-cc0-sfx-2
+"02 Taiko2 (short).oga", performed by the Singapore Wind Symphony percussion ensemble, uploaded by Teohui
+  https://commons.wikimedia.org/wiki/File:02_Taiko2_(short).oga
+
+Wind and rain are generated in the browser by web/js/sound.js.

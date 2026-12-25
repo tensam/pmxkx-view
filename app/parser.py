@@ -1161,7 +1161,8 @@ class Parser:
             to = '你' not in t and self.lead_of(t) == h[0] and max((n for n in self.names() if n != h[0] and n in t), key=len, default=None)
             if to and self.pair(h[0], to):
                 self.run = (h[0], self.now)
-                self.side_move(h[0], to, None, h[1], arts.find(h[1]))
+                a = arts.find(h[1])
+                self.side_move(h[0], to, a and arts.shown(a), h[1], a)
             else:
                 self.p_fight(h[1])
         m = self.OPENER.match(t)
@@ -1288,6 +1289,8 @@ class Parser:
         art = None if arts.TALK.search(t) else arts.find(t)
         if art and art.get('who'):
             lead = art['who']
+        if art and art.get('on') in ('你', foe):
+            lead = foe if art['on'] == '你' else '你'
         if art and (not lead) and art.get('after') and self.run and (self.now - self.run[1] < 3):
             lead = self.run[0]
         if art and '自行向' in t:
@@ -1419,6 +1422,8 @@ class Parser:
         art = arts.find(t)
         if art and art.get('who'):
             lead = art['who'] if art['who'] in self.names() else lead
+        if art and art.get('on') and act and (art['on'] in (act['target'], act['actor'])):
+            lead = act['actor'] if art['on'] == act['target'] else act['target']
         if art and (not lead) and art.get('after') and act and self.run and (now - self.run[1] < 3) and (self.run[0] == act['actor']):
             lead = self.run[0]
         dodge, hit = (self.DODGE.search(t) or (lead and arts.FOOTWORK.search(t)), self.HITLINE.match(t))
@@ -1497,7 +1502,7 @@ class Parser:
             self.run = (lead, now)
         if art and art.get('follow') and (not to):
             return True
-        self.side_move(lead, to, art['name'] if art else nm[1], t, art)
+        self.side_move(lead, to, arts.shown(art) if art else nm[1], t, art)
         self.act['guess'] = not named
         return True
 
@@ -1519,10 +1524,10 @@ class Parser:
         if k in weapons.CAN:
             art['kind'] = k
         self.run, self.last_combat, self.move_buf = ((lead, self.now), self.now, None)
-        self.emit_move(lead, art['name'], t, art=art)
+        self.emit_move(lead, arts.shown(art), t, art=art)
         s = self.masked(t, ours)
         if len(self.new_arts) < 300 and (not re.search('[向朝对往](?!你|某|前|后|左|右|上|下|外|对方|对手|方|来|空|四)[\\u4e00-\\u9fff]{2,4}(?:[，！。就]|$)', s)):
-            self.new_arts.setdefault(re.sub('\\d+', 'N', s)[:140], (art['name'] or '', self.cur['kind']))
+            self.new_arts.setdefault(re.sub('\\d+', 'N', s)[:140], ('' if art.get('guess') else art['name'] or '', self.cur['kind']))
         return True
 
     def masked(self, t, names):
@@ -1531,8 +1536,8 @@ class Parser:
         return re.sub('\\d+', 'N', t)
 
     def nameless(self, who, art, t, kind, style):
-        """记下一次叫不出名字的绝招。只在内存里攒着，不影响画面。"""
-        if not art or art.get('name') or (not art['ult']) or art.get('follow') or art.get('after') or (not t):
+        """记下一次叫不出名字、或者名字是暂定的绝招。只在内存里攒着，不影响画面。"""
+        if not art or (art.get('name') and (not art.get('guess'))) or (not art['ult']) or art.get('follow') or art.get('after') or (not t):
             return
         s = self.masked(t, [n for n in self.names() if n in t])
         k = art.get('id') or s

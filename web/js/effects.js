@@ -33,7 +33,8 @@
 //    sparks  粒子数量              shake 震屏力度 0~1
 //    dim     放招时背景压暗多少 0~1
 //    mark    打中后留在对手身上的：lock 光环锁住 / bind 锁链缠住 / burn 着火 / blood 血雾，markLast 留几秒
-//    title   大字招名，不写就用游戏里报出来的名字；游戏里也没报名字的，只放动效不放大字
+//    title   大字招名，写了就一定用它
+//    name    网关没给名字时用的招名；连它也没有，就按兵器写“无名剑招”这样的字。绝招一定有字
 //
 //  例：想让一指乾坤变成紫色、光柱粗一倍 → 在 ARTS 的 qiankun 里写 color: 'violet', size: 2
 //  例：新加一招 → gateway/arts.py 加一行认招，再在 ARTS 加一行配样子；不加也有通用画法
@@ -119,7 +120,7 @@ export const STYLES = {
 export const ARTS = {
   qiankun:  { title: '一指乾坤' },
   jianqi:   { title: '剑气纵横', shots: 5, spread: .6, also: 'sword_rain' },
-  liumai:   { shots: 2, spread: .3, size: .85 },
+  liumai: { name: '六脉神剑', shots: 2, spread: .3, size: .85 },
   xiuluo:   { title: '修罗焰' },
   fofa:     { title: '佛法无边', color: 'gold', shots: 5 },
   fen:      { title: '焚心以火', color: 'blood', aura: 'phoenix' },
@@ -128,26 +129,54 @@ export const ARTS = {
   fanchang: { title: '梵唱', color: 'gold' },
   tianma:   { title: '天马行空' },
   feizhang: { title: '飞杖降魔' },
-  feizhang_push: { size: .9, sparks: 10, shake: .3 },
-  feizhang_fly:  { size: .9, sparks: 10, shake: .3 },
+  feizhang_push: { name: '飞杖续推', size: .9, sparks: 10, shake: .3 },
+  feizhang_fly: { name: '飞杖', size: .9, sparks: 10, shake: .3 },
   fugu:     { title: '附骨缠身' },
   hubo:     { title: '双手互搏' },
-  // 没写 title 的，大字用游戏里报的名字；网关也没给名字的只放动效，不放大字
-  sandie: {}, sandie_next: { size: .9, sparks: 12, shake: .3 }, yinyang: {}, gugu: {}, zhua: {}, fuxue: {}, fenshen: {},
-  douzhuan: {}, shihou: {}, changxiao: { color: 'amber' }, meiren: { color: 'blood', aura: 'lotus' }, yingxiong: { color: 'amber' }, sanzhao: { sparks: 12, shake: .3 },
-  xunlei: {}, jiushi: { color: 'gold', shots: 6 }, jiushi_na: { color: 'gold', size: 1 }, jiushi_cuo: { color: 'gold', size: 1 }, jiushi_next: { color: 'gold', size: 1 }, jiushi_end: { color: 'gold' },
-  dangjian: { color: 'azure' }, yujian: { color: 'azure', also: 'tribulation' }, longjuan: { color: 'poison', also: 'gale_vortex' }, xiangsi: {}, baihong: {}, guangquan: { color: 'azure' }, qinjian: { color: 'jade', aura: 'crane' }, sanhua: { color: 'violet', also: 'lotus' },
-  kuaidao: {}, kuaidao_end: { sparks: 16 }, huanying: { color: 'steel' }, ruyi: { color: 'azure' }, luanhuan: { also: 'taiji' }, bianwu: { color: 'blood' },
-  liuxing: { size: 1.3 }, liuxing_next: { size: 1, sparks: 12 }, jianlian: {}, qijian: { color: 'jade', shots: 7 }, kuaijian: { color: 'azure', shots: 6 }, miejian: { color: 'blood', shots: 1, size: 1.8 }, tianwai: {}, raozhi: { color: 'jade' },
-  kuangfeng: { color: 'jade' }, wuse: {}, yueying: { color: 'azure' }, yangsheng: {}, qishang: {}, lingkong: {}, leiting: { color: 'amber' },
-  taohai: { color: 'blood' }, fuxuelan: { color: 'violet' }, jinglei: { color: 'azure' }, jinfeng: { color: 'jade' }, qifeng: { color: 'steel' }, huagong: {}, huagong_next: { color: 'poison' }, danzhong: { color: 'poison' },
-  huoqiang: { color: 'poison', size: 1.8 }, huoqiu: { color: 'poison' }, huoxian: { color: 'poison', size: 1 }, lingbo: { also: 'lotus' }, mengyu: {},
+  // title 一律照写；name 是游戏没报名字、旧录像里也没存名字时写的（和 gateway/arts.py 一致），网关给了名字就用网关的
+  sandie: { name: '阳关三叠' }, sandie_next: { name: '阳关三叠', size: .9, sparks: 12, shake: .3 }, yinyang: { name: '阴阳双掌' }, gugu: { name: '蛤蟆功' }, zhua: { name: '亡魂一击' }, fuxue: { name: '兰花拂穴' }, fenshen: { name: '分身无影' },
+  douzhuan: { name: '斗转星移' }, shihou: { name: '狮子吼' }, changxiao: { name: '狮子吼', color: 'amber' }, meiren: { name: '美人三招', color: 'blood', aura: 'lotus' }, yingxiong: { name: '英雄三式', color: 'amber' }, sanzhao: { sparks: 12, shake: .3 },
+  xunlei: { name: '迅雷' }, jiushi: { name: '九式合一', color: 'gold', shots: 6 }, jiushi_na: { color: 'gold', size: 1 }, jiushi_cuo: { color: 'gold', size: 1 }, jiushi_next: { color: 'gold', size: 1 }, jiushi_end: { name: '剑气式', color: 'gold' },
+  dangjian: { name: '荡剑式', color: 'azure' }, yujian: { name: '御剑术', color: 'azure', also: 'tribulation' }, longjuan: { name: '龙卷暴伸', color: 'poison', also: 'gale_vortex' }, xiangsi: { name: '长相思' }, baihong: { name: '白虹贯日' }, guangquan: { name: '三个光圈', color: 'azure' }, qinjian: { name: '琴剑合一', color: 'jade', aura: 'crane' }, sanhua: { name: '天女散花', color: 'violet', also: 'lotus' },
+  kuaidao: { name: '二十一刀' }, kuaidao_end: { name: '二十一刀', sparks: 16 }, huanying: { name: '无形幻影', color: 'steel' }, ruyi: { name: '如意八刀', color: 'azure' }, luanhuan: { name: '乱环', also: 'taiji' }, bianwu: { name: '殷红如血', color: 'blood' },
+  liuxing: { name: '反转流星', size: 1.3 }, liuxing_next: { name: '反转流星', size: 1, sparks: 12 }, jianlian: { name: '七箭连珠' }, qijian: { name: '七剑连环指', color: 'jade', shots: 7 }, kuaijian: { name: '快剑', color: 'azure', shots: 6 }, miejian: { name: '灭剑', color: 'blood', shots: 1, size: 1.8 }, tianwai: { name: '天外清音' }, raozhi: { name: '绕指柔剑', color: 'jade' },
+  kuangfeng: { name: '狂风绝技', color: 'jade' }, wuse: { name: '无色无相' }, yueying: { name: '天山月影', color: 'azure' }, yangsheng: { name: '阳盛阴衰' }, qishang: {}, lingkong: { name: '凌空指穴' }, leiting: { name: '雷霆一击', color: 'amber' },
+  taohai: { name: '桃海茫茫', color: 'blood' }, fuxuelan: { name: '兰花拂穴', color: 'violet' }, jinglei: { name: '弹指惊雷', color: 'azure' }, jinfeng: { name: '灵犀一指', color: 'jade' }, qifeng: { name: '天山奇峰', color: 'steel' }, huagong: { name: '化功大法' }, huagong_next: { name: '化功大法', color: 'poison' }, danzhong: { name: '化功大法', color: 'poison' },
+  huoqiang: { name: '火墙', color: 'poison', size: 1.8 }, huoqiu: { name: '火球', color: 'poison' }, huoxian: { name: '抽髓掌', color: 'poison', size: 1 }, lingbo: { name: '洛神凌波', also: 'lotus' }, mengyu: { name: '梦遇凌波' },
   // 天女散花（天羽奇剑）：先是漫天剑花，再聚成一道穿过去；慕容剑法那招同名，是上面的 sanhua。金蛇万道：金色的剑影盘着龙蛇一起扑
-  tianyusan: { color: 'azure', shots: 9, spread: 1.1, size: 1.1, aura: 'lotus' }, tianyusan_next: { color: 'azure', shots: 1, spread: 0, size: 2, sparks: 16, shake: .5 },
-  wandao: { color: 'gold', also: 'dragon_coil', shots: 7, spread: .9, aura: 'dragon_coil' },
+  tianyusan: { name: '天女散花', color: 'azure', shots: 9, spread: 1.1, size: 1.1, aura: 'lotus' }, tianyusan_next: { name: '天女散花', color: 'azure', shots: 1, spread: 0, size: 2, sparks: 16, shake: .5 },
+  wandao: { name: '金蛇万道', color: 'gold', also: 'dragon_coil', shots: 7, spread: .9, aura: 'dragon_coil' },
+  // 2026-12-25 从论剑台原文归纳出来的一批，次数和出处见 docs/kb/combat/ring-arts.md；带 _next 的是同一招的后半句，效果小一号
+  zuobi: { name: '斗转星移' }, guangquan_next: { name: '三个光圈', color: 'azure', size: 1, sparks: 12 }, zhanzi: { name: '粘字诀' }, wuse_next: { size: 1, sparks: 12, shake: .3 },
+  canghai: { name: '沧海一笑', color: 'azure', also: 'gale_vortex' }, lingshe: { name: '灵蛇缠身', color: 'poison' }, shexing: { name: '刁手蛇形', color: 'poison' }, shexing_up: { name: '刁手蛇形', color: 'poison' },
+  tuxin: { name: '灵蛇吐信', color: 'poison', size: 1.3 }, saoluo: { name: '狂风扫落叶', also: 'gale_vortex' }, saoluo_next: { name: '狂风扫落叶', size: 1, sparks: 12, shake: .3 }, hebi: { name: '双剑合璧', color: 'jade', shots: 6, aura: 'taiji' },
+  foguang: { name: '佛光普照', color: 'gold' }, foguang_next: { name: '佛光普照', color: 'gold', size: 1, sparks: 12, shake: .3 }, lashou: { name: '辣手化骨', color: 'poison', mark: 'blood' },
+  wanshe: { name: '万蛇诀', color: 'poison', aura: 'dragon_coil' }, changxian: { name: '唱仙法', color: 'violet' }, fenglei: { name: '风雷剑诀', color: 'azure' }, fenglei_go: { size: 1, sparks: 12 },
+  fenglei_ghost: { name: '衡山剑法', color: 'violet', size: 1 }, fenglei_blood: { name: '衡山剑法', color: 'blood', size: 1 }, fenglei_rain: { name: '衡山剑法', color: 'steel', size: 1 }, sanlian: { name: '三连刺', color: 'violet', shots: 3 },
+  xiaohun: { name: '黯然消魂', also: 'qi_palm' }, diezhang: { name: '昆山叠掌', color: 'steel', shots: 4 }, qinjue: { name: '琴剑双绝', color: 'jade', also: 'sword_qi' }, quantui: { name: '拳腿双绝', color: 'amber' },
+  juding: { name: '三花聚顶', color: 'gold' }, tiandi: { name: '天地同仁', color: 'steel', shots: 2, mark: 'blood' }, daodao: { name: '刀刀相连', shots: 6 }, daodao_next: { name: '刀刀相连', size: 1, sparks: 12, shake: .3 },
+  kuangdao_next: { name: '血祭狂刀', size: 1.2, sparks: 14 }, xiangsi_next: { name: '长相思', size: 1, sparks: 12 }, jingshi: { name: '精失诀', color: 'amber', mark: null }, liuyang: { name: '白虹掌力', color: 'gold' },
+  shengsi: { name: '生死符', color: 'azure', also: 'frost_shard', mark: 'bind' }, huifeng: { name: '回风拂柳', color: 'jade', size: 1 }, dangjian_next: { name: '荡剑式', color: 'azure', size: 1 }, jiuyin: { color: 'violet' },
+  qiankun_up: { color: 'gold' }, yunqi: {}, jianjue: { color: 'steel', aura: 'flying_sword' }, dingyangzhen: { name: '定阳针', color: 'gold', shots: 1, size: 1.6 }, jianyi: { name: '剑意连环', shots: 5 },
+  qixing: { name: '璀璨七星', color: 'azure', aura: 'star_array' }, luandan: { name: '痛打落水狗', shots: 3 }, zuijian: { name: '醉剑', color: 'amber' }, wugu: { name: '五谷月华', color: 'jade' }, shenghuo: { name: '熊熊圣火', aura: 'phoenix' },
+  sanfu: { name: '秋风三赋', color: 'amber', shots: 3 }, wulun: { name: '五轮大法', color: 'gold', shape: 'spin', near: false, pose: 'cast', fly: .22, shots: 5, spread: .6 },
+  wulun_next: { color: 'gold', shape: 'spin', near: false, pose: 'cast', fly: .2, size: 1, sparks: 12, shake: .3 }, zhugong: { name: '拂尘助攻', color: 'steel' }, sanhui: { name: '亢龙三悔', color: 'gold', also: 'dragon_coil' },
+  sanhui_next: { name: '亢龙有悔', color: 'gold', also: 'dragon_coil', shots: 1, size: 1.2 }, hama: { name: '蛤蟆功' }, hama_next: { name: '蛤蟆功', size: 1, sparks: 12, shake: .4 }, zhenzi: { name: '震字诀', also: 'taiji' },
+  zhenzi_next: { name: '震字诀', size: 1, sparks: 12, shake: .3 }, liuyang_all: { name: '六阳融雪', color: 'gold', also: 'frost_shard' }, bamen: { name: '八门金锁阵', aura: 'star_array' }, mohun: { color: 'violet', size: 1 },
+  fanyong_next: { name: '斗转星移' }, xingyi: { name: '斗转星移' }, yueguang: { name: '月光如影', color: 'azure' }, yihun: { name: '移魂大法', color: 'violet' }, chaye: { name: '茶叶暗器', color: 'jade' },
+  kuaiqiang: { name: '快剑抢攻', color: 'azure', shots: 6 }, juhou: { name: '雷霆万钧', color: 'violet', shape: 'wave', near: false, pose: 'cast', fly: .28 }, huajie: { name: '斗转星移' }, huaqu: { name: '斗转星移' }, fanyong: { name: '斗转星移' },
+  longyin: { name: '剑声龙吟', color: 'azure', also: 'sword_qi' }, peijiangjun: { name: '裴将军诗', also: 'ink_splash' }, dagou: { name: '天下无狗', shots: 5, spread: .8 }, dagou_next: { name: '天下无狗', size: 1, sparks: 12 },
+  dagou_zi: { size: 1, sparks: 12 }, guiying: { name: '召唤鬼影', also: 'soul_wisp' }, bailong: { name: '血白龙', color: 'blood', also: 'dragon_coil' }, bailong_next: { color: 'blood', size: 1 },
+  diexue: { name: '喋血疯魔', color: 'blood', mark: 'blood' }, bianzhi: { name: '鞭似杆棒', color: 'violet', shots: 1 }, tiaojian: { name: '半空挑剑', shots: 1, size: 1.6 }, lingxu: { name: '无形剑气', color: 'azure', mark: null },
+  shenyuan: { name: '神元指风', color: 'steel', mark: null }, xiaosheng: { name: '箫声' }, yinhuo: { name: '银火', color: 'steel' }, feijian: { name: '飞剑长虹', shots: 1, size: 1.8 }, jianmang: { name: '满天剑芒', color: 'azure', shots: 9 },
+  zixue: { name: '喷血催力' }, xudian: { name: '凌空虚点', color: 'azure', shots: 3 }, cizi: { name: '刺字诀', color: 'steel', shots: 1, size: 1.4 }, kuangjian: { name: '狂风快剑', color: 'steel', also: 'gale_vortex', shots: 7 },
+  kuangjian_next: { name: '狂风快剑', color: 'steel', size: 1, sparks: 12, shake: .3 }, liuding: { name: '六丁开山', color: 'azure', also: 'sword_qi' }, zhemei: { name: '天山折梅手', color: 'azure' },
+  cimu: { name: '直刺双目', color: 'violet', shots: 2 }, bashi_next: { name: '八式合一', size: 1, sparks: 12, shake: .3 }, sanlian_next: { name: '三连刺', color: 'violet', size: 1, sparks: 12 }, wuyue_next: { size: 1, sparks: 12 },
+  yunwu: { name: '云雾十三式', color: 'steel', size: 1, sparks: 12 }, hubo_next: { name: '双手互博', size: 1, sparks: 12 }, shenghuo_next: { name: '熊熊圣火', size: 1, sparks: 12, shake: .3 }, huoqiang_up: { name: '火墙', color: 'poison', size: 1, sparks: 12 },
 };
 
 // 内功：up 运功 / shield 护体 / breath 调息回气 / end 收功 / heal 治疗
+
 export const INNER = {
   up:     { color: 'gold', sprite: 'dragon_coil', size: 1.5, last: 1.4, sparks: 40, glow: 8 },   // glow：身上留一圈光，几秒
   shield: { color: 'azure', sprite: 'bell_ward', size: 1.4, last: 1.2, sparks: 16, glow: 6 },
@@ -181,13 +210,16 @@ export const PACE = { normal: .62, fastest: .24, after: .3, queue: 5 };
 const has = (t, k) => k != null && Object.prototype.hasOwnProperty.call(t, k) ? t[k] : null;
 // 动物出招：一律扑上去抓一下、咬一下，不管游戏里那一招算什么武功，也不出兵器。样子写在 figures.js 的 SPECIES
 export const BEAST = { shape: 'slash', near: true, pose: 'weapon', size: .8 };
+// 绝招没有名字时写什么，和 gateway/arts.py 的 BLANK 一致。接着上一招的后半句不算新的一招，不写
+const BLANK = { sword: '无名剑招', blade: '无名刀招', staff: '无名杖招', whip: '无名鞭招', hammer: '无名锤招', music: '无名琴招', finger: '无名指招', claw: '无名爪招', leg: '无名腿招', fist: '无名拳招', palm: '无名掌招' };
+const words = (m, own) => m.name || (own && own.name) || (m.ult && !m.follow ? has(BLANK, m.kind) || '无名绝招' : null);
 // 一次出招 → 最终的样子。m 是 combat.move 事件，beast 是出手的动物怎么咬人
 export function effectOf(m) {
-  if (m.beast) { const e = { ...BASE, ...(m.ult ? ULT : {}), ...BEAST, ...m.beast, title: m.name || null }; if (m.ult) e.size = 1.5; return e; }
+  if (m.beast) { const e = { ...BASE, ...(m.ult ? ULT : {}), ...BEAST, ...m.beast, title: words(m) }; if (m.ult) e.size = 1.5; return e; }
   const kind = has(KINDS, m.kind) || KINDS.melee, own = has(ARTS, m.art) || has(ARTS, m.name);
   const e = { ...BASE, ...kind, ...(m.ult ? ULT : {}), ...(has(STYLES, m.style) || {}), ...(own || {}) };
   if (!m.ult) { e.charge = 0; e.dim = 0; }
-  e.title ||= m.name || null; return e;
+  e.title ||= words(m, own); return e;
 }
 // 敌人的大字一律红底白字，不跟招式颜色走，一眼就和我方的黑底分开
 export const FOE = { bg: '#8c1016', line: '#ff5a48', streak: '#5c080d', text: '#ffffff', edge: '#2b0306', tag: '#d9251d', tagText: '#fff4d6' };

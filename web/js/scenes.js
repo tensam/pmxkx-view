@@ -42,6 +42,7 @@ const STYLE = [
 const INSTYLE = [[/@gm/, /./, ['tomb']], [/@(mj|hmy)/, /hall|shrine/, ['cult cult2 @']], [/imperial/, /hall|shrine/, ['palace @']], [/snow/, /corridor/, ['@']]];
 // 名字里有这些字就用这张：[字样, 室内外 in/out/all, 三个时段, 哪些地貌除外]
 const NAME = [
+  [/论剑台/, 'all', ['training']],      // 云台峰顶的比武台：石台、石栏、旗子，后面牌楼和云海群山。直播和录像回放都按这个名字认
   [/桃花|桃林|樱/, 'out', ['peach peach2']], [/竹篓/, 'out', ['ropebridge']], [/戏台/, 'out', ['teahouse', 'market', 'lampstreet']], [/[鼓钟]楼.层/, 'out', ['pagoda']], [/沙滩/, 'out', ['sea'], /desert/], [/沙潭/, 'out', ['lake']], [/竹/, 'out', ['bamboo', '', 'bamboonight']], [/剑冢/, 'all', ['swordtomb']], [/坟|墓|陵/, 'out', ['stele', '', 'gravenight']], [/荷|藕|莲花?[池塘]/, 'out', ['lotus'], /snow/], [/枫|红叶/, 'out', ['maple']], [/擂台/, 'out', ['arena']], [/演武|练武|武道场|校场|校武/, 'out', ['training']],
   [/榕|古树|神木|银杏|大树/, 'out', ['ancient']], [/天梯|南天门|升仙|凌霄/, 'out', ['steps steps2'], /imperial/], [/皇宫.*门|紫禁|午门|天安门/, 'out', ['citygate']], [/[寺观宫庵院教].*门|山门|牌坊/, 'out', ['sectgate'], /snow|desert|imperial/],
   [/衙门|府衙|县衙|大门口?$/, 'out', ['yamen'], /snow|desert/], [/茶/, 'out', ['teahouse']], [/石窟|千佛|佛像/, 'out', ['grotto']], [/瀑/, 'out', ['waterfall']], [/药[圃田园]|菜[园地]/, 'out', ['herbs']], [/蒙古|草原|帐篷|毡帐|牧场/, 'out', ['grassland']], [/军营|营寨|山寨|寨门|营门/, 'out', ['stockade']],
@@ -101,11 +102,12 @@ export const opposite = dir => ({ n: 's', s: 'n', e: 'w', w: 'e', ne: 'sw', sw: 
 const WAY = { boat: '乘船', ship: '乘船', chuan: '乘船', yun: '乘云', pa: '攀爬', jump: '跃下', down: '下', up: '上', enter: '进', out: '出' };
 const short = s => (s || '').replace(/[（(].*/, '').slice(0, 7);
 
+const PALE = new Set(['training']);   // 地面太亮的图：下半截压暗，伤害数字、招式名才看得清；天色不动
 const done = new Map();   // 调好色的背景，最近几张
 export function backdrop(sc, phase, weather) {
   const wx = sc.inside ? null : weather in WET ? weather : null, b = pickBackdrop(sc.room, phase, weather), ph = sc.inside ? phase === 'dawn' ? 'day' : phase : b.grade, k = b.name === '@' ? `@${sc.key}|${ph}` : `${b.name}|${ph}|${wx}|${b.flip}`; let r = done.get(k); if (r) { done.delete(k); done.set(k, r); return r; }
   if (b.name === '@') { const q = drawn(sc.room, ph, sc.text, Object.values(sc.exits).filter(e => e.side === 'back'), Object.values(sc.exits).filter(e => e.side === 'left' || e.side === 'right')); r = { k, name: '@', cv: q.cv, door: q.door }; }
-  else { const img = image(`bg/${b.name}.webp`); if (!img) return null; const cv = canvas(W, H), c = cv.getContext('2d', { willReadFrequently: true }); if (b.flip) { c.translate(W, 0); c.scale(-1, 1); } c.drawImage(img, 0, 0, W, H); if (b.grade || wx) { const d = c.getImageData(0, 0, W, H); grade(d.data, b.grade, wx); c.putImageData(d, 0, 0); } r = { k, name: b.name, cv }; }
+  else { const img = image(`bg/${b.name}.webp`); if (!img) return null; const cv = canvas(W, H), c = cv.getContext('2d', { willReadFrequently: true }); if (b.flip) { c.translate(W, 0); c.scale(-1, 1); } c.drawImage(img, 0, 0, W, H); if (PALE.has(b.name)) { const g = c.createLinearGradient(0, 150, 0, 235); g.addColorStop(0, '#fff'); g.addColorStop(1, '#a39cab'); c.globalCompositeOperation = 'multiply'; c.fillStyle = g; c.fillRect(0, 0, W, H); } if (b.grade || wx) { const d = c.getImageData(0, 0, W, H); grade(d.data, b.grade, wx); c.putImageData(d, 0, 0); } r = { k, name: b.name, cv }; }
   // 人物脚下那片地的颜色，拿来给人物打光
   const p = r.cv.getContext('2d').getImageData(120, 250, 400, 80).data, s = [0, 0, 0]; let n = 0; for (let i = 0; i < p.length; i += 64) { for (let j = 0; j < 3; j++) s[j] += p[i + j]; n++; } const a = s.map(v => v / n), l = a[0] * .3 + a[1] * .59 + a[2] * .11;
   r.shade = [a.map(v => Math.round(v * .35)), Math.min(.34, Math.max(0, (135 - l) / 135 * .42))]; r.dark = l < 90; r.air = AIR[b.name === '@' ? { plum: 'peach', cave: 'cave', forest: 'forest', bamboo: phase === 'night' ? 'bamboonight' : 'bamboo', desert: 'desert' }[sc.room.type] : b.name] || null; done.set(k, r); if (done.size > 6) done.delete(done.keys().next().value); return r;

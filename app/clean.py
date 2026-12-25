@@ -5,7 +5,7 @@ def _or(a, b):
         c.update(b)
         return c
     return a | b
-import os, re, sys
+import json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 import arts
 import gender
@@ -30,7 +30,12 @@ try:
         MORE = set(_f.read().split('\n')) - {''}
 except OSError:
     MORE = set()
-MOVES = _or(_or(_or({a['name'] for a in arts.ARTS if a['name']}, arts.PARTS), set(arts.NAMED)), MORE)
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(arts.__file__)), 'pfm.json'), encoding='utf8') as _f:
+        MORE = _or(MORE, {re.sub('[「」]', '', x['name']) for x in json.load(_f)['items'] if x['name']} if MORE else set())
+except (OSError, ValueError, KeyError):
+    pass
+MOVES = _or(_or(_or(_or({a['name'] for a in arts.ARTS if a['name']}, arts.PARTS), set(arts.NAMED)), arts.NONAME), MORE)
 ART_IDS = {a['id'] for a in arts.ARTS}
 KINDS = {'finger', 'palm', 'fist', 'claw', 'leg', 'blade', 'sword', 'staff', 'spear', 'hammer', 'axe', 'whip', 'wheel', 'hook', 'dart', 'music', 'inner', 'melee'}
 STYLES = _or(_or(KINDS, {a['style'] for a in arts.ARTS}), {'lockfinger', 'swordqi', 'firepalm', 'grapple', 'dual', 'lotus', 'bloodblade', 'bloodmist', 'dash', 'flystaff'})
@@ -115,6 +120,7 @@ def merge(s, t, d):
 
 def whom(s, d):
     return next((i for i, p in enumerate(s.get('people') or []) if (p.get('id') == d['id'] if d.get('id') else p.get('name') == d.get('name'))), None)
+TITLES = {a['id']: a['name'] for a in arts.ARTS if a['ult'] and a['name']}
 
 class Cleaner:
 
@@ -134,6 +140,9 @@ class Cleaner:
 
     def move(self, name):
         return name if isinstance(name, str) and KNACK.match(name) else one(name, arts.LEARNED['names']) or one(name, self.moves)
+
+    def called(self, d):
+        return self.move(d.get('name')) or (TITLES.get(d.get('art')) or arts.BLANK.get(d.get('kind'), '无名绝招') if d.get('ult') and (not d.get('follow')) else None)
 
     def guard(self, d):
         n = d.get('result') == 'parry' and self.move(d.get('name'))
@@ -394,7 +403,7 @@ class Cleaner:
                 out.append((t, {'tier': e['tier'], 'tierText': e['tierText']}))
             elif t == 'combat.move':
                 me = d.get('by') == 'me'
-                m = {'by': 'me' if me else 'enemy', 'actor': self.name if me else self.foe(d.get('actor') if d.get('other') else foe), 'name': self.move(d.get('name')), 'kind': one(d.get('kind'), KINDS) or 'melee', 'style': one(d.get('style'), STYLES), 'art': one(d.get('art'), ART_IDS)}
+                m = {'by': 'me' if me else 'enemy', 'actor': self.name if me else self.foe(d.get('actor') if d.get('other') else foe), 'name': self.called(d), 'kind': one(d.get('kind'), KINDS) or 'melee', 'style': one(d.get('style'), STYLES), 'art': one(d.get('art'), ART_IDS)}
                 out.append((t, _or(m, {k: True for k in ('ult', 'follow', 'multi', 'chain', 'thrown', 'other', 'auto') if d.get(k)})))
             elif t == 'combat.result':
                 out.append((t, _or({'on': self.side(d.get('on')), 'result': one(d.get('result'), {'hit', 'dodge', 'parry', 'control'})}, self.guard(d))))
@@ -425,7 +434,7 @@ class Cleaner:
         if not team:
             return []
         if t == 'side.move':
-            m = {'actor': who(d.get('actor'), team), 'target': who(d['target'], no[team]) if d.get('target') else None, 'team': team, 'name': self.move(d.get('name')), 'kind': one(d.get('kind'), KINDS) or 'melee', 'style': one(d.get('style'), STYLES), 'art': one(d.get('art'), ART_IDS)}
+            m = {'actor': who(d.get('actor'), team), 'target': who(d['target'], no[team]) if d.get('target') else None, 'team': team, 'name': self.called(d), 'kind': one(d.get('kind'), KINDS) or 'melee', 'style': one(d.get('style'), STYLES), 'art': one(d.get('art'), ART_IDS)}
             return [(t, _or(m, {k: True for k in ('ult', 'follow', 'multi', 'auto') if d.get(k)}))]
         on = {'on': who(d.get('on'), team), 'team': team}
         by = {'by': who(d.get('by'), no[team])}
@@ -454,10 +463,10 @@ class Cleaner:
             return {'kind': 'fight', 'text': '和%s交上了手' % self.foe(d['enemy'].get('name'))}
         if t == 'combat.end' and d.get('result') == 'win':
             return {'kind': 'reward', 'text': '打倒了%s' % self.foe(foe)}
-        if t == 'combat.move' and d.get('ult') and (not d.get('follow')) and self.move(d.get('name')):
-            return {'kind': 'fight', 'text': '%s使出「%s」' % (self.name if d.get('by') == 'me' else self.foe(d.get('actor') if d.get('other') else foe), d['name'])}
-        if t == 'side.move' and d.get('ult') and (not d.get('follow')) and self.move(d.get('name')):
-            return {'kind': 'fight', 'text': '%s使出「%s」' % (self.foe(d.get('actor')) if self.foe(d.get('actor')) == d.get('actor') else '队友' if d.get('team') == 'ally' else '对手', d['name'])}
+        if t == 'combat.move' and d.get('ult') and (not d.get('follow')):
+            return {'kind': 'fight', 'text': '%s使出「%s」' % (self.name if d.get('by') == 'me' else self.foe(d.get('actor') if d.get('other') else foe), self.called(d))}
+        if t == 'side.move' and d.get('ult') and (not d.get('follow')):
+            return {'kind': 'fight', 'text': '%s使出「%s」' % (self.foe(d.get('actor')) if self.foe(d.get('actor')) == d.get('actor') else '队友' if d.get('team') == 'ally' else '对手', self.called(d))}
         if t in ('faint', 'death') and d.get('who') == 'me':
             return {'kind': 'danger', 'text': '%s%s' % (self.name, '昏了过去' if t == 'faint' else '倒下了')}
         if t == 'mission' and d.get('id') != job and (d.get('id') in MISSIONS) and str(d['id']).startswith(('mission_', 'tiaozhan', 'maze')):
