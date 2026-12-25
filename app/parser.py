@@ -14,12 +14,16 @@ def _or(a, b):
 import re
 import time as _time
 from collections import deque
+from species import is_thing, species
 import arts
+import sheet
+import weapons
 from world import LONG, norm_dir
 try:
     from atlas import CHORES, DAILY, MISSIONS
 except ImportError:
     CHORES, DAILY, MISSIONS = (set(), [], {})
+SGR, PLAIN_SGR = (re.compile('\\x1b\\[([0-9;]*)m'), {'', '0', '00', '37;0'})
 ANSI = re.compile('\\x1b\\[[0-9;?]*[A-Za-z]')
 PROMPT = re.compile('^(?:> ?)+')
 IPV4 = re.compile('\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b')
@@ -52,7 +56,7 @@ def tier_of(text):
         if k in text:
             return (v, short)
     return None
-KINDS = [('finger', '食指|中指|拇指|指影|指尖|两指|指力|无形剑气|一指|戳'), ('music', '歌声|箫声|笛声|琴声|梵唱|曲声|啸声'), ('palm', '火焰刀|无形刀气|双手合十|掌缘|双掌'), ('claw', '爪|五指成钩|抓向'), ('palm', '掌'), ('fist', '拳'), ('leg', '腿|踢|飞脚'), ('dart', '暗器|飞镖|银针|毒针|金针|钢镖|石子|碧磷'), ('staff', '杖|棍|棒'), ('whip', '鞭|绫|拂尘'), ('spear', '枪|戟|矛'), ('hammer', '锤|杵'), ('wheel', '轮|钹'), ('axe', '斧'), ('blade', '刀'), ('sword', '剑|刺出'), ('inner', '真气|内力|内劲|气浪|罡气')]
+KINDS = [('finger', '食指|中指|拇指|指影|指尖|两指|指力|无形剑气|一指|戳'), ('music', '歌声|箫声|笛声|琴声|梵唱|曲声|啸声'), ('palm', '火焰刀|无形刀气|双手合十|掌缘|双掌'), ('claw', '爪|五指成钩|抓向'), ('palm', '掌'), ('fist', '拳'), ('leg', '腿|踢|飞脚'), ('dart', '暗器|飞镖|银针|毒针|金针|钢镖|石子|碧磷'), ('staff', '杖|棍|棒'), ('whip', '鞭|绫|拂尘'), ('spear', '枪|戟|矛'), ('hammer', '锤(?![去」]|$)|杵'), ('wheel', '轮|钹'), ('axe', '斧'), ('blade', '刀'), ('sword', '剑|刺出'), ('inner', '真气|内力|内劲|气浪|罡气')]
 KINDS = [(k, re.compile(r)) for k, r in KINDS]
 KIND_CN = {'finger': '指法', 'music': '音律', 'claw': '爪法', 'palm': '掌法', 'fist': '拳法', 'leg': '腿法', 'dart': '暗器', 'staff': '杖法', 'whip': '鞭法', 'spear': '枪法', 'hammer': '锤法', 'wheel': '轮法', 'axe': '斧法', 'blade': '刀法', 'sword': '剑法', 'inner': '内功', 'melee': '近身'}
 ITEM_KINDS = [('sword', '剑'), ('blade', '刀'), ('staff', '杖|棍|棒'), ('music', '箫|笛|琴'), ('wheel', '轮'), ('hammer', '锤|杵'), ('whip', '鞭|拂尘|绫'), ('spear', '枪|戟|矛'), ('axe', '斧'), ('hook', '钩'), ('dart', '镖|针|石子')]
@@ -123,21 +127,41 @@ SKYLINE = re.compile('^\\s*(?:天|太阳|东方|西方|夕阳|夜|月|现在是?
 WEATHER = [('storm', '雷|暴雨|狂风'), ('rain', '(?<!风)雨(?!剑|衣|杖|伞)'), ('snow', '(下|飘|大|鹅毛|小)着?.{0,4}雪|雪花'), ('fog', '大雾|浓雾|雾气'), ('cloud', '乌云|阴沉|阴云|云层|多云'), ('clear', '晴|万里无云|没有(一丝|一点)云')]
 WEATHER = [(k, re.compile(r)) for k, r in WEATHER]
 WEATHER_CN = {'storm': '雷雨', 'rain': '下雨', 'snow': '下雪', 'fog': '起雾', 'cloud': '多云', 'clear': '晴'}
+
+def job_of(doing):
+    """李四的组队任务，角色报的是旧脚本的名字 mission_ttask2。"""
+    return 'mission_ttask' if doing == 'mission_ttask2' else doing or None
 DAILY_KEEP = 6 * 3600
 MOVES = _or(set(LONG), set(LONG.values()))
 CLOSE_COMBAT = 20
+
+def tinted(raw):
+    """整句带颜色：带色的字占一半以上。只有兵器名带色的不算。"""
+    if '\x1b' not in raw:
+        return False
+    on, pos, n, k = (False, 0, 0, 0)
+    for m in [*SGR.finditer(raw), None]:
+        s = len(ANSI.sub('', raw[pos:m.start() if m else None]).strip(' >\r\n'))
+        n += s
+        k += s if on else 0
+        if m:
+            on, pos = (m[1] not in PLAIN_SGR, m.end())
+    return n > 0 and k * 2 >= n
 
 class Parser:
 
     def __init__(self, world, airport=None, clock=_time.time):
         self.w, self.airport, self.clock = (world, airport or {}, clock)
         self.known_npcs = {n for r in world.rooms.values() for n in r['npcs']} if world else set()
+        self.kinds, self.odd = ({}, {})
         self.pending = deque(maxlen=60)
         self.held = ''
         self.block = None
         self.mode = None
         self.card = None
+        self.said = deque(maxlen=4)
         self.outfits = {}
+        self.arms = {}
         self.reward = None
         self.move_buf = None
         self.bot = {}
@@ -146,8 +170,20 @@ class Parser:
         self.just_look = 0
         self.chained = 0
         self.multi = None
+        self.foes = {}
+        self.sides, self.aims = ({}, {})
+        self.act = None
+        self.wind = None
+        self.tint = False
+        self.new_arts = {}
+        self.unnamed = {}
+        self.run = None
+        self.asked = {}
         self.feigned = 0
-        self.s = {'conn': {'state': 'offline', 'mode': 'observe', 'detail': '', 'want': False, 'loginFails': 0}, 'hero': {'id': None, 'name': None, 'title': None, 'sect': None, 'gender': None, 'level': None, 'exp': None, 'attack': None, 'defense': None, 'armor': None, 'potStored': None}, 'vitals': {'qi': None, 'jing': None, 'jingli': None, 'neili': None, 'food': None, 'water': None, 'pot': None, 'exp': None, 'tier': None, 'tierText': None}, 'posture': 'stand', 'room': None, 'people': [], 'items': [], 'equip': {'weapon': None, 'worn': [], 'bag': [], 'known': False, 'load': None, 'stats': {}}, 'combat': None, 'time': None, 'sky': {'phase': None, 'text': None, 'weather': None, 'weatherText': None, 'at': None}, 'mission': {'id': None, 'name': None, 'index': None, 'total': None, 'done': None, 'limit': None, 'target': None, 'place': None, 'double': None, 'robot': None, 'wait': None}, 'skills': {}, 'enabled': {}, 'realm': None, 'support': None, 'log': []}
+        self.s = {'conn': {'state': 'offline', 'mode': 'observe', 'detail': '', 'want': False, 'loginFails': 0}, 'hero': {'id': None, 'name': None, 'title': None, 'sect': None, 'gender': None, 'level': None, 'exp': None, 'attack': None, 'defense': None, 'armor': None, 'potStored': None}, 'vitals': {'qi': None, 'jing': None, 'jingli': None, 'neili': None, 'food': None, 'water': None, 'pot': None, 'exp': None, 'tier': None, 'tierText': None}, 'posture': 'stand', 'room': None, 'people': [], 'items': [], 'equip': {'weapon': None, 'worn': [], 'bag': [], 'known': False, 'load': None, 'stats': {}}, 'combat': None, 'time': None, 'sky': {'phase': None, 'text': None, 'weather': None, 'weatherText': None, 'at': None}, 'mission': {'id': None, 'name': None, 'index': None, 'total': None, 'done': None, 'limit': None, 'target': None, 'place': None, 'double': None, 'robot': None, 'wait': None}, 'effects': [], 'skills': {}, 'enabled': {}, 'sheet': None, 'realm': None, 'support': None, 'log': []}
+        self.sheet = sheet.Sheet()
+        self.s['sheet'] = self.sheet.data
+        self.sent_at = 0
         self.daily = {}
         self.realm_buf = None
         self.out = []
@@ -165,7 +201,7 @@ class Parser:
         self.emit('log', e)
 
     def snapshot(self):
-        return _or(self.s, {'time': self.time_now()})
+        return _or(self.s, {'time': self.time_now(), 'effects': [_or(e, {'secs': round(e['until'] - self.now, 1)}) for e in self.s['effects'] if e['until'] > self.now]})
 
     def feed(self, e):
         self.out = []
@@ -202,6 +238,8 @@ class Parser:
         c = self.s['combat']
         if c and self.now - self.last_combat > CLOSE_COMBAT:
             self.end_combat('timeout')
+        if self.sheet.tick(self.now):
+            self.new_sheet()
         return self.out
 
     def feed_line(self, e):
@@ -219,7 +257,16 @@ class Parser:
         full, self.held = (self.held + s, '')
         text = ANSI.sub('', full).rstrip()
         body = PROMPT.sub('', text)
+        self.tint = tinted(full)
+        self.p_effect(body)
+        if self.sheet.feed(body.strip(), self.now, self.s['hero']['sect']):
+            self.new_sheet()
         self.line(body, prompt=body != text)
+        self.tint = False
+
+    def new_sheet(self):
+        self.s['sheet'] = self.sheet.data
+        self.emit('sheet', self.s['sheet'])
 
     def on_status(self, e):
         c = {'state': e.get('conn'), 'mode': e.get('mode'), 'detail': e.get('detail') or '', 'want': bool(e.get('want')), 'loginFails': e.get('login_fails') or 0, 'role': e.get('role') or self.s['conn'].get('role'), 'exit': e.get('exit') or self.s['conn'].get('exit')}
@@ -233,12 +280,14 @@ class Parser:
                 if self.s['combat']:
                     self.end_combat('offline')
                 self.set_posture('stand')
+                self.cure('poison')
+                self.cure('stuck')
 
     def on_bot(self, v):
         self.bot.update(v)
         b, m = (self.bot, dict(self.s['mission']))
-        doing = b.get('doing') or None
-        if v.get('doing') and v['doing'] != m['id']:
+        doing = job_of(b.get('doing'))
+        if v.get('doing') and job_of(v['doing']) != m['id']:
             m['target'] = m['place'] = None
         m['id'], m['name'] = (doing, MISSIONS.get(doing, doing))
         num = lambda x: int(x) if str(x or '').lstrip('-').isdigit() else None
@@ -248,6 +297,11 @@ class Parser:
         m['robot'] = b.get('robot') == '1' if 'robot' in b else None
         w = str(b.get('wait') or '').split('|', 2)
         m['wait'] = {'since': int(w[0]), 'until': num(w[1]), 'text': w[2]} if len(w) == 3 and w[0].isdigit() else None
+        w = str(b.get('say') or '').split('|', 1)
+        m['say'] = {'until': num(w[0]), 'text': w[1]} if len(w) == 2 and w[1] else None
+        if m['say'] and w[1] not in self.said:
+            self.said.append(w[1])
+            self.log('say', w[1])
         room = num(b.get('room'))
         if self.w and room in self.w.rooms:
             r = self.w.rooms[room]
@@ -273,8 +327,13 @@ class Parser:
         w = c.split()
         if not w:
             return
+        self.sent_at = self.now
+        self.sheet.sent(c, self.now)
         if c == 'jiasi':
             self.feigned = self.now
+        for a in arts.ASKED:
+            if a['auto'].search(c):
+                self.asked[a['id']] = self.now
         if w[0] in ('l', 'look') and len(w) == 1:
             self.pending.append(('look', None))
         elif w[0] in MOVES and len(w) == 1:
@@ -351,7 +410,8 @@ class Parser:
         if moved or not cur or cur['exits'] != v['exits'] or (cur['id'] != v['id']):
             self.s['room'] = v
             if moved:
-                self.s['people'], self.s['items'] = ([], [])
+                self.s['people'], self.s['items'], self.arms = ([], [], {})
+                self.sides, self.aims, self.act, self.wind = ({}, {}, None, None)
                 if self.s['combat']:
                     self.end_combat('left')
                 if self.s['posture'] not in ('stand',):
@@ -363,6 +423,8 @@ class Parser:
         b, self.block = (self.block, None)
         if not b or b.get('exits') is None:
             return
+        last = {p['name']: i for i, p in enumerate(b['people'])}
+        b['people'] = [p if last[p['name']] == i or not p['weapon'] else _or(p, {'weapon': None}) for i, p in enumerate(b['people'])]
         if b['people'] != self.s['people'] or b['items'] != self.s['items']:
             self.s['people'], self.s['items'] = (b['people'], b['items'])
             self.emit('people', {'people': b['people'], 'items': b['items']})
@@ -377,15 +439,28 @@ class Parser:
         parts = re.split('[ 」】]', full)
         name = parts[-1] or full
         title = full[:len(full) - len(name)].strip()
-        npc = name in self.known_npcs
+        npc, thing = (name in self.known_npcs, not title and is_thing(name, name in self.known_npcs))
+        kin = '' if thing else species(name, eid, title, True, npc)
         counted = re.match('^[零一二三四五六七八九十百千万两]+[^ ]{0,1}(.+)$', full)
-        personish = bool(title) or npc or ANIMAL.search(name)
-        is_item = kind in ('corpse', 'money', 'board', 'fixture', 'supply', 'cloth', 'head', 'boots', 'hands') and (not npc) and (not (title and kind in ('supply', 'thing'))) or (not personish and (kind != 'thing' or counted or eid.lower().split()[-1] in ('book', 'key', 'ling', 'pai', 'stone', 'lian', 'shu', 'zi', 'tu')))
+        beast = kin not in ('', 'unknown')
+        personish = not thing and (bool(title) or npc or beast)
+        is_item = thing or (kind in ('corpse', 'money', 'board', 'fixture', 'supply', 'cloth', 'head', 'boots', 'hands') and (not npc) and (not beast) and (not (title and kind in ('supply', 'thing')))) or (not personish and (kind != 'thing' or counted or eid.lower().split()[-1] in ('book', 'key', 'ling', 'pai', 'stone', 'lian', 'shu', 'zi', 'tu')))
         if is_item:
             return ('item', {'name': full, 'id': eid.lower(), 'kind': kind})
         state = 'fight' if '战斗中' in flags else 'offline' if '断线' in flags else 'idle' if '发呆' in flags else 'faint' if '昏迷' in flags else None
-        w = None
-        return ('person', _or({'name': name, 'id': eid.lower(), 'title': title, 'npc': npc or not re.match('^(文盲|童生|秀才|举人|会元|贡士|进士|探花|榜眼|状元|翰林|内阁|大学士)', full), 'look': look_of(name, title), 'state': state, 'weapon': w}, {'worn': self.outfits[name]} if name in self.outfits else {}))
+        return ('person', _or({'name': name, 'id': eid.lower(), 'title': title, 'npc': npc or not re.match('^(文盲|童生|秀才|举人|会元|贡士|进士|探花|榜眼|状元|翰林|内阁|大学士)', full), 'look': look_of(name, title), 'species': self.kin(name, eid, title, kin), 'state': state, 'weapon': self.arms.get(name)}, {'worn': self.outfits[name]} if name in self.outfits else {}))
+
+    def kin(self, name, ident='', title='', got=None):
+        """这个对象是哪种动物，'' 是人。带英文 id 判过的记住：进场和开打的句子里只有名字。认不出的记进待补名单。"""
+        if got is None:
+            got = self.kinds[name] if name in self.kinds else species(name, '', title, False, name in self.known_npcs)
+        else:
+            self.kinds[name] = got
+        if len(self.kinds) > 2000:
+            self.kinds = dict(list(self.kinds.items())[1000:])
+        if got == 'unknown' and len(self.odd) < 500:
+            self.odd.setdefault(name, (ident or '').lower())
+        return got
     HEAD = re.compile('^(\\S.{0,18}?) - $|^(\\S.{0,18}?) -$')
     EXITS = re.compile('^\\s*这里(?:明显|唯一)的出口是\\s*(.+?)。')
     NOEXIT = re.compile('^\\s*这里没有任何明显的出路')
@@ -431,6 +506,7 @@ class Parser:
             return
         if self.brief(t):
             return
+        self.others_arm(t)
         for f in (self.p_realm, self.p_vitals, self.p_card, self.p_inv, self.p_score, self.p_combat, self.p_posture, self.p_people, self.p_gear, self.p_mission, self.p_time):
             if f(t, s):
                 return
@@ -645,6 +721,36 @@ class Parser:
             self.s['people'] = [p if x['name'] == who else x for x in self.s['people']]
             self.emit('person.gear', {'name': who, 'worn': o})
         return True
+
+    def others_arm(self, t):
+        """别人抽出、放下、脱手、夺走兵器。只看眼前的人；这句话别处还要用，不拦。"""
+        got = weapons.take(t)
+        if got and got[0] in self.names():
+            self.arm(got[0], got[1])
+
+    def arm(self, who, name, kind=None):
+        """记下某人手里拿的是什么。name 是文字里写的，只按招式猜的没有 name；都没有就是空着手。"""
+        w = {'name': name, 'kind': weapons.kind_of(name) if name else kind} if name or kind else None
+        if who in self.arms and self.arms[who] == w:
+            return
+        old, self.arms[who] = (self.arms.get(who), w)
+        l = self.s['people']
+        i = max((i for i, p in enumerate(l) if p['name'] == who), default=None)
+        if i is not None:
+            self.s['people'] = [*l[:i], _or(l[i], {'weapon': w}), *l[i + 1:]]
+        c = self.s['combat']
+        if c and c['enemy']['name'] == who:
+            c['enemy'] = _or(c['enemy'], {'weapon': w})
+        if old != w:
+            self.emit('person.arm', {'name': who, 'weapon': w})
+
+    def arm_of_move(self, who, text, kind):
+        """出招时的兵器：文字写了什么就换成什么；没写就沿用；从没写过的按招式类别猜，拳掌指爪不猜。"""
+        name, now = (weapons.seen(text, who), self.arms.get(who))
+        if name:
+            self.arm(who, name)
+        elif not (now and now['name']) and weapons.guess(kind, text):
+            self.arm(who, None, kind)
     CARD_HEAD = re.compile("^(\\S{2,12}?)\\([A-Za-z' _-]+\\)。$")
     CARD_PART = re.compile('^★{3}[★\\w]+★{3}$')
     CARD_CELL = re.compile('【([^】]+)】\\s*[:：]\\s*([^【\\s]+(?:\\s*\\([^)]*\\))?)')
@@ -770,22 +876,28 @@ class Parser:
         return False
     COND = re.compile('\\(\\s*(.{1,14}?)(看起来|似乎|动作|气喘|已经|摇头|气血|受|伤|奄|生命)(.{2,40}?)。\\s*\\)(?:\\s*\\(\\s*(\\d+)\\s*/\\s*(\\d+)\\s*\\(\\s*(\\d+)%\\))?')
     DMG = re.compile('^(.{1,14}?)对(.{1,14}?)造成\\s*(\\d+)\\s*点(暴击)?伤害')
-    DODGE = re.compile('躲过|避过|避开|闪开|闪过|躲开|让开|挪开了|落空|扑了个空|飘然纵出|躲了(过|开)去|没有击中|不知所踪|早已不在')
+    DODGE = re.compile('躲过|避过|避开|闪开|闪过|躲开|让开|挪开了|落空|扑了个空|飘然纵出|躲了(过|开)去|没有击中|不知所踪|早已不在|借水而逝')
     PARRY = re.compile('^(?:但是|可是|却|结果|只听|不料|当).{0,24}?(?:格|挡|架|荡|拨|封|震|化解)(?:开|住|了|在)')
     HITLINE = re.compile('^(?:结果|只听)')
-    MOVE = re.compile('「([^」]{1,12})」')
+    MOVE = arts.MOVE
     COMBO = re.compile('^<{2,}>{2,}\\s*(.+?)[！!]*$')
     THROWN = re.compile('^突然间(.{1,8}?)自行向(.{1,14}?)的(.{1,4}?)猛然飞撞')
 
-    def start_combat(self, enemy):
+    def start_combat(self, enemy, mine=False):
+        """开打，或者记下又来了一个。画面上只有一个主要敌人：正打着又有人动手，主要敌人不换，
+        除非我转过去打那个人（mine），而主要敌人已经好几秒没动静了。"""
         c = self.s['combat']
         self.last_combat = self.now
-        if c and (c['enemy']['name'] == enemy or not enemy):
-            return c
         if not enemy:
-            return None
+            return c
+        self.sides[enemy] = 'foe'
+        old = c and c['enemy']['name']
+        quiet = c and self.now - self.foes.get(old, 0) > (3 if mine else 6)
+        self.foes[enemy] = self.now
+        if c and (old == enemy or not quiet):
+            return c
         p = next((x for x in self.s['people'] if x['name'] == enemy), None)
-        c = {'enemy': {'name': enemy, 'title': p['title'] if p else '', 'look': p['look'] if p else look_of(enemy), 'tier': None, 'tierText': None}, 'startedAt': self.now, 'dealt': 0, 'taken': 0}
+        c = {'enemy': {'name': enemy, 'title': p['title'] if p else '', 'look': p['look'] if p else look_of(enemy), 'species': p['species'] if p else self.kin(enemy), 'weapon': self.arms.get(enemy), 'tier': None, 'tierText': None}, 'startedAt': self.now, 'dealt': 0, 'taken': 0}
         self.s['combat'] = c
         if self.s['posture'] != 'fight':
             self.set_posture('fight')
@@ -795,9 +907,11 @@ class Parser:
 
     def end_combat(self, why):
         c, self.s['combat'] = (self.s['combat'], None)
-        self.move_buf = self.multi = None
+        self.move_buf = self.multi = self.run = None
         if not c:
             return
+        self.foes.pop(c['enemy']['name'], None)
+        self.s['effects'] = [e for e in self.s['effects'] if e['on'] == 'me']
         self.emit('combat.end', {'result': why, 'enemy': c['enemy'], 'dealt': c['dealt'], 'taken': c['taken']})
         text = {'win': '击败了%s', 'enemy_left': '%s离开了战斗', 'left': '离开了与%s的战斗', 'faint': '被%s打昏', 'death': '死于%s之手', 'stop': '与%s停手', 'timeout': '与%s的战斗已停', 'offline': '断线，与%s的战斗中止'}
         self.log('fight', text.get(why, '与%s的战斗结束') % c['enemy']['name'])
@@ -807,7 +921,28 @@ class Parser:
     def names(self):
         c = self.s['combat']
         n = [c['enemy']['name']] if c else []
+        n += [x for x, at in self.foes.items() if x not in n and self.now - at < 60]
+        n += [x for x, (_, at) in self.aims.items() if x not in n and self.now - at < 60]
         return n + [p['name'] for p in self.s['people'] if p['name'] not in n]
+
+    def foe_on_me(self, who, t, ult=False):
+        """who 不是主要敌人：这句是不是冲我来的。写了“你”就算；没写时，刚跟我动过手、又没提到别人才算。"""
+        if self.sides.get(who) == 'ally':
+            return False
+        if '你' in t:
+            return who in self.foes or (ult and who in self.names())
+        if re.search('向(?!对手|[前后左右上下旁一]).{2,8}?攻去', t):
+            return False
+        return self.now - self.foes.get(who, -99) < 10 and (not any((n != who and n in t for n in self.names())))
+
+    def at_other(self, who, t):
+        """主要敌人这一招写明了打的是旁边的人。"""
+        return '你' not in t and any((n != who and n in t.replace(who, '') for n in self.names()))
+
+    def lead_of(self, t):
+        """谁出的手：句子开头（去掉“只见”“突然”这类词）就是人名才算。名字一个包着另一个时取长的。"""
+        t = arts.LEAD.sub('', t)
+        return max((n for n in ['你'] + self.names() if n and t.startswith(n)), key=len, default=None)
 
     def who_in(self, t):
         """句子里最先出现的人物。"""
@@ -826,25 +961,38 @@ class Parser:
         w = self.s['equip']['weapon'] if mine else None
         return w['kind'] if w and w['kind'] in KIND_CN else 'melee'
 
+    def shape(self, name, text, art, me=False):
+        """这一招按哪一类兵器、哪种动效画。"""
+        near = re.sub('的[左右][腿脚手臂]|不为你歌声所动[^！]*！|受到一记重锤[^！]*！', '', text)
+        k, style = arts.NAMED.get(name) or (None, None)
+        if k == 'palm' and re.search('手中.{1,6}刀', text):
+            k = style = None
+        k = art and art['kind'] or k or self.kind_of(near, name or '', me)
+        style = art and art['style'] or style or k
+        return (k, style)
+
     def emit_move(self, actor, name, text, thrown=None, art=None):
         """出招。ult=绝招，style=动效类别，art=招式编号（表里有才有），follow=上一招的后续，chain=连击。"""
         c = self.s['combat']
         if not c:
             return
         me = actor == '你'
-        if not me and actor != c['enemy']['name']:
-            return
-        near = re.sub('的[左右][腿脚手臂]', '', text)
-        k, style = arts.NAMED.get(name) or (None, None)
-        if k == 'palm' and re.search('手中.{1,6}刀', text):
-            k = style = None
-        k = art and art['kind'] or k or self.kind_of(near, name, me)
-        style = art and art['style'] or style or k
+        if not me:
+            self.foes[actor] = self.now
+            self.sides[actor] = 'foe'
+        self.act = self.wind = None
+        k, style = self.shape(name, text, art, me)
+        self.nameless(actor, art, text, k, style)
         self.cur = {'by': 'me' if me else 'enemy', 'actor': self.s['hero']['name'] or '我' if me else actor, 'target': 'enemy' if me else 'me', 'name': name, 'kind': k, 'kindName': KIND_CN.get(k, '武功'), 'part': None, 'ult': bool(art and art['ult']), 'style': style, 'art': art and art['id'] or None}
+        if not me and actor != c['enemy']['name']:
+            self.cur['other'] = True
         if art and art.get('follow'):
             self.cur['follow'] = True
         if art and art.get('multi'):
             self.cur['multi'] = True
+        auto = art and art.get('auto')
+        if auto is True or (auto and me and (self.now - self.asked.get(art['id'], -99) > 3)):
+            self.cur['auto'] = True
         if self.now - self.chained < 1.5:
             self.cur['chain'] = True
         self.chained = 0
@@ -853,6 +1001,8 @@ class Parser:
             self.cur['part'] = m[1].strip('！!，,。 去划点')
         if thrown:
             self.cur['thrown'] = thrown
+        if not me and (not thrown):
+            self.arm_of_move(actor, text, k)
         self.emit('combat.move', dict(self.cur))
 
     def result(self, defender, kind, text, **extra):
@@ -862,6 +1012,48 @@ class Parser:
         side = 'me' if defender == '你' else 'enemy'
         self.emit('combat.result', _or({'on': side, 'result': kind, 'text': text[:80]}, extra))
 
+    def effect(self, on, id, name, secs, phase='on', **k):
+        """on 身上多了（on）或没了（end）一种效果。写得出起止的（毒、动弹不得）记进快照，刷新页面还在。"""
+        long = id in ('poison', 'stuck') and 'other' not in k
+        if long:
+            self.s['effects'] = [e for e in self.s['effects'] if e['until'] > self.now and (e['on'], e['id'], e['name']) != (on, id, name)]
+        d = _or({'on': on, 'id': id, 'name': name, 'phase': phase, 'secs': secs, 'until': round(self.now + secs, 1)}, k)
+        if long and phase == 'on':
+            self.s['effects'].append({x: d[x] for x in ('on', 'id', 'name', 'until')})
+        self.emit('effect', _or(d, {'long': True} if long else {}))
+
+    def cure(self, id, name=None):
+        for e in list(self.s['effects']):
+            if e['on'] == 'me' and e['id'] == id and (name in (None, e['name'])):
+                self.effect('me', id, e['name'], 0, 'end')
+
+    def p_effect(self, t):
+        """只看这句带来了什么效果，不拦下来，后面照常认招式和结果。"""
+        m = arts.POISON_ON.match(t)
+        if m or arts.POISON_HOT.match(t):
+            self.effect('me', 'poison', arts.poison(m[1]) if m else '热毒', arts.POISON_LAST)
+            return
+        m = arts.POISON_OFF.match(t)
+        if m or arts.POISON_NONE.match(t):
+            self.cure('poison', m and arts.poison(m[1]))
+            return
+        if t.startswith('你现在不忙'):
+            self.cure('stuck')
+            return
+        x = arts.effect(t)
+        if not x:
+            return
+        id, name, secs, who = x
+        c = self.s['combat']
+        if who == '你':
+            self.effect('me', id, name, secs)
+        elif c and who == c['enemy']['name']:
+            self.effect('enemy', id, name, secs)
+        elif c and self.now - self.foes.get(who, -99) < 10:
+            self.effect('enemy', id, name, secs, other=who)
+        elif who in self.sides and who in self.names():
+            self.emit('side.effect', {'on': who, 'team': self.sides[who], 'id': id, 'name': name, 'secs': secs})
+
     def p_inner(self, t, c):
         """内功：运功、护体、收功、调息。不在打架时也有，只报自己和当前敌人的。"""
         for phase, r in arts.INNER:
@@ -870,7 +1062,10 @@ class Parser:
                 continue
             who = 'me' if m[1] == '你' else 'enemy' if c and m[1] == c['enemy']['name'] else None
             if not who:
-                return False
+                if m[1] not in self.sides or m[1] not in self.names():
+                    return False
+                self.emit('side.inner', {'on': m[1], 'team': self.sides[m[1]], 'phase': phase, 'name': m[2] or None})
+                return True
             if phase == 'breath' and c:
                 self.last_combat = self.now if who == 'enemy' else self.last_combat
                 self.emit('combat.heal', {'on': who})
@@ -903,19 +1098,29 @@ class Parser:
                         v['qi'] = {'cur': int(m[4]), 'max': int(m[5]), 'healthy': int(m[6])}
                     self.emit('vitals', v)
                 else:
-                    c = self.start_combat(m[1]) if not self.s['combat'] and m[1] in self.names() else self.s['combat']
+                    c = self.start_combat(m[1]) if not self.s['combat'] and m[1] in self.foes else self.s['combat']
+                    if m[1] in self.foes:
+                        self.foes[m[1]] = self.now
                     if c and c['enemy']['name'] == m[1]:
                         c['enemy']['tier'], c['enemy']['tierText'] = tier
                         self.emit('combat.condition', {'name': m[1], 'tier': tier[0], 'tierText': tier[1]})
                 return True
         m = self.DMG.match(t)
         if m and '你' in (m[1], m[2]):
-            c = self.start_combat(m[2] if m[1] == '你' else m[1])
             n = int(m[3])
             mine = m[1] == '你'
+            x = m[2] if mine else m[1]
+            c = self.start_combat(x, mine)
             c['dealt' if mine else 'taken'] += n
-            self.emit('combat.damage', {'on': 'enemy' if mine else 'me', 'amount': n, 'crit': bool(m[4])})
+            self.emit('combat.damage', _or({'on': 'enemy' if mine else 'me', 'amount': n, 'crit': bool(m[4])}, {'other': x} if x != c['enemy']['name'] else {}))
             return True
+        if m:
+            if self.pair(m[1], m[2]):
+                if not self.act or (self.act['actor'], self.act['target']) != (m[1], m[2]) or self.now - self.act['ts'] > 1.5:
+                    self.side_plain(m[1], m[2])
+                self.act['ts'] = self.now
+                self.emit('side.damage', {'by': m[1], 'on': m[2], 'team': self.sides[m[2]], 'amount': int(m[3]), 'crit': bool(m[4])})
+            return False
         if re.search('^你只觉得头昏脑胀，眼前一黑|^你的眼前一黑', t):
             self.emit('faint', {'who': 'me'})
             self.log('danger', '昏过去了')
@@ -932,6 +1137,8 @@ class Parser:
             self.set_posture('faint')
             return True
         if re.search('鬼门关|^你(已经)?死了|你被.{1,14}杀死了', t):
+            self.cure('poison')
+            self.cure('stuck')
             self.emit('death', {'who': 'me'})
             self.log('danger', '角色死亡')
             self.end_combat('death')
@@ -940,6 +1147,8 @@ class Parser:
         m = re.match('^(.{1,14}?)扑在地上.*死了', t) or re.match('^(.{1,14}?)(?:惨叫一声.*|倒在地上.*)死了', t)
         if m:
             self.people_leave(m[1], quiet=True)
+            self.foes.pop(m[1], None)
+            self.arms.pop(m[1], None)
             self.emit('death', {'who': m[1]})
             if self.s['combat'] and self.s['combat']['enemy']['name'] == m[1]:
                 self.end_combat('win')
@@ -951,8 +1160,15 @@ class Parser:
         c = self.s['combat']
         if self.p_inner(t, c):
             return True
+        if self.p_side(t, c and c['enemy']['name']):
+            return True
         if not c:
-            return False
+            x = self.lead_of(t)
+            a = x and x != '你' and ('你' in t) and (self.now - self.foes.get(x, -99) < 10) and (not arts.TALK.search(t)) and arts.find(t)
+            if not a or not a['ult']:
+                return False
+            self.foes = {n: at for n, at in self.foes.items() if n == x}
+            c = self.start_combat(x)
         foe = c['enemy']['name']
         if re.match('^你(?:身行)?向后一跃，跳出战圈|^你.{0,6}跳出战圈', t):
             self.end_combat('stop')
@@ -963,7 +1179,7 @@ class Parser:
                 self.end_combat('enemy_left')
             return True
         who = self.who_in(t)
-        lead = who if who and t.startswith(who) else None
+        lead = self.lead_of(t)
         if self.multi and re.search(self.multi['until'], t):
             self.emit('combat.art_end', {'by': 'me' if t.startswith('你') else 'enemy', 'art': self.multi['id']})
             self.multi = None
@@ -973,13 +1189,17 @@ class Parser:
                 self.chained = self.last_combat = self.now
             return True
         art = None if arts.TALK.search(t) else arts.find(t)
-        if art and t.startswith('只见你'):
-            lead = '你'
+        if art and art.get('who'):
+            lead = art['who']
+        if art and (not lead) and art.get('after') and self.run and (self.now - self.run[1] < 3):
+            lead = self.run[0]
         if art and '自行向' in t:
             to = t.split('自行向', 1)[1]
             lead = '你' if to.startswith(foe) else foe if to.startswith('你') else None
         if art:
-            if lead not in ('你', foe):
+            if lead and art['ult'] and (not art.get('after')):
+                self.run = (lead, self.now)
+            if not lead or (lead != '你' and lead != foe and (not self.foe_on_me(lead, t, art['ult']))) or (lead == foe and self.at_other(lead, t)):
                 return True
             self.last_combat = self.now
             m = self.THROWN.match(t) or re.search('将手中.*?的(.{1,8}?)脱手|赶上(.{1,8}?)伸掌', t)
@@ -990,7 +1210,9 @@ class Parser:
             return True
         if (self.DODGE.search(t) or (lead and arts.FOOTWORK.search(t))) and who:
             d = who
-            nm = self.MOVE.search(t)
+            nm = self.MOVE.search(t) or re.search('『(水遁)』', t)
+            if d not in ('你', foe):
+                return True
             self.last_combat = self.now
             self.result(d, 'dodge', t, **{'name': nm[1]} if nm else {})
             self.move_buf = None
@@ -1006,7 +1228,7 @@ class Parser:
         if m and getattr(self, 'cur', None):
             self.last_combat = self.now
             blade = self.cur['kind'] == 'blade'
-            self.emit_move('你' if self.cur['by'] == 'me' else foe, m[1].strip('！!'), '刀' if blade else '', art=blade and {'id': 'kuangdao', 'style': 'bloodblade', 'ult': True, 'kind': 'blade', 'follow': True, 'multi': True} or None)
+            self.emit_move('你' if self.cur['by'] == 'me' else self.cur['actor'], m[1].strip('！!'), '刀' if blade else '', art=blade and {'id': 'kuangdao', 'style': 'bloodblade', 'ult': True, 'kind': 'blade', 'follow': True, 'multi': True} or None)
             return True
         if self.HITLINE.match(t):
             hurt = self.who_in(t)
@@ -1014,26 +1236,167 @@ class Parser:
             self.last_combat = self.now
             self.result({'me': '你', 'enemy': foe}[by['target']] if by else hurt or foe, 'control' if re.search('不知所措|手忙脚乱|头晕|呆立|措手不及', t) else 'hit', t)
             return True
-        nm = next((m for m in self.MOVE.finditer(t) if not arts.SOUND.match(t, m.start())), None)
+        if self.tint and lead and self.p_flash(lead, foe, t):
+            return True
+        nm = arts.said(t)
         aimed = re.search('向(你|%s)|(贯入|划向|刺向|劈向|拍向|拂向|按向)(你|%s)' % (re.escape(foe), re.escape(foe)), t)
         if nm and (not re.match('^你(经过|尚未|从现在|正)', t)) and (not t.startswith('(')) and (not arts.TALK.search(t)):
-            lead = who if t.startswith(who or '\x00') else None
-            prev = self.move_buf
-            if not lead and prev and (self.now - prev['ts'] < 1.5):
-                lead = prev['who']
+            prev = self.move_buf if self.move_buf and self.now - self.move_buf['ts'] < 1.5 else None
             tgt = aimed and (aimed[1] or aimed[3])
+            if not lead and prev and (not (tgt == '你' and prev['who'] == '你')):
+                lead = prev['who']
             if lead is None:
-                lead = foe if tgt == '你' else '你' if tgt == foe else who
-            if lead in ('你', foe):
+                lead = (who if who in self.foes else foe) if tgt == '你' else '你' if tgt == foe else who
+            full = (prev['text'] if prev and prev['who'] == lead else '') + t
+            if lead == '你' or (lead == foe and (not self.at_other(lead, full))) or (lead and lead != foe and self.foe_on_me(lead, full)):
                 self.last_combat = self.now
-                self.emit_move(lead, nm[1], (prev['text'] if prev and self.now - prev['ts'] < 1.5 and (prev['who'] == lead) else '') + t)
+                self.emit_move(lead, nm[1], full)
             self.move_buf = None
             return True
-        if who in ('你', foe) and re.search('[，！]$|，', t) and (not re.match('^你(附近|正忙|对着空气|装备|放下)', t)):
+        if (who in ('你', foe) or (who and lead == who and self.foe_on_me(who, t))) and re.search('[，！]$|，', t) and (not re.match('^你(附近|正忙|对着空气|装备|放下)', t)):
             self.move_buf = {'who': who, 'text': t, 'ts': self.now}
             if who == foe or aimed:
                 self.last_combat = self.now
         return False
+
+    def pair(self, a, b):
+        """a 打 b：各是哪一边的，记进 sides。跟我动过手的是对面，打他们的是帮我们的；都没打过交道就看是不是玩家。分不出返回 None。"""
+        flip, s = ({'ally': 'foe', 'foe': 'ally'}, self.sides)
+        x, y = (s.get(a), s.get(b))
+        if not x and (not y):
+            npc = {p['name']: p['npc'] or bool(p['title']) for p in self.s['people']}
+            if npc.get(a) == npc.get(b) or None in (npc.get(a), npc.get(b)):
+                return None
+            x = 'foe' if npc[a] else 'ally'
+        x = x or flip[y]
+        y = y or flip[x]
+        if x == y or '你' in (a, b):
+            return None
+        s[a], s[b] = (x, y)
+        self.aims[a] = (b, self.now)
+        self.aims.setdefault(b, (a, self.now))
+        return (x, y)
+
+    def side_move(self, a, b, name, text, art=None):
+        """别人出的一招。team 是出手的人那一边；target 没写明就是 None。"""
+        k, style = self.shape(name, text, art)
+        self.nameless(a, art, text, k, style)
+        d = {'actor': a, 'target': b, 'team': self.sides[a], 'name': name, 'kind': k, 'kindName': KIND_CN.get(k, '武功'), 'ult': bool(art and art['ult']), 'style': style, 'art': art and art['id'] or None}
+        d = _or(d, {x: True for x in ('follow', 'multi', 'auto') if art and art.get(x)})
+        self.act, self.wind = ({'actor': a, 'target': b, 'ts': self.now}, None)
+        self.arm_of_move(a, text, k)
+        self.emit('side.move', d)
+
+    def side_plain(self, a, b):
+        """没认出招名、只看见结果的一下，照铺垫的那句话猜用的什么。"""
+        w = self.wind if self.wind and self.wind[0] == a and (self.now - self.wind[3] < 1.5) else None
+        self.side_move(a, b, w and w[4], w[2] if w else '')
+
+    def p_side(self, t, foe):
+        """这句话说的是别人之间动手：认出来就报 side.*，不算到我和主要敌人头上。"""
+        if t.startswith('(') or arts.TALK.search(t):
+            return False
+        lead, now = (self.lead_of(t), self.now)
+        act = self.act if self.act and now - self.act['ts'] < 1.5 else None
+        art = arts.find(t)
+        if art and art.get('who'):
+            lead = art['who'] if art['who'] in self.names() else lead
+        if art and (not lead) and art.get('after') and act and self.run and (now - self.run[1] < 3) and (self.run[0] == act['actor']):
+            lead = self.run[0]
+        dodge, hit = (self.DODGE.search(t) or (lead and arts.FOOTWORK.search(t)), self.HITLINE.match(t))
+        if '你' in t:
+            return False
+        if hit or self.PARRY.match(t):
+            if not act and self.wind and (now - self.wind[3] < 1.5) and self.pair(*self.wind[:2]):
+                self.side_plain(*self.wind[:2])
+                act = self.act
+            if not act or not act['target']:
+                return False
+            who = next((n for n in sorted(self.names(), key=len, reverse=True) if n in t), None)
+            if who and who not in (act['actor'], act['target']):
+                return False
+            act['ts'] = now
+            kind = 'parry' if not hit else 'control' if re.search('不知所措|手忙脚乱|头晕|呆立|措手不及', t) else 'hit'
+            self.emit('side.result', {'by': act['actor'], 'on': act['target'], 'team': self.sides.get(act['target']), 'result': kind})
+            return True
+        if dodge:
+            if act and act['target'] and (self.who_in(t) in (act['target'], act['actor'])) and (lead == act['target'] or not lead):
+                self.emit('side.result', {'by': act['actor'], 'on': act['target'], 'team': self.sides.get(act['target']), 'result': 'dodge'})
+                return True
+            return False
+        combo = self.COMBO.match(t)
+        if combo and act:
+            self.side_move(act['actor'], act['target'], combo[1].strip('！!'), '', None)
+            return True
+        if not lead or lead == '你':
+            return False
+        rest = t.replace(lead, '')
+        to = max((n for n in self.names() if n != lead and n in rest), key=len, default=None)
+        named = bool(to)
+        if not named:
+            if self.sides.get(lead) != 'ally' and (lead == foe or self.foe_on_me(lead, t)):
+                return False
+            to = self.aims.get(lead, (None, 0))
+            to = to[0] if now - to[1] < 8 else None
+            if not to and self.sides.get(lead) == 'ally':
+                to = foe
+        if arts.CHAIN.search(t):
+            return named and bool(self.pair(lead, to))
+        nm = arts.said(t)
+        nm = None if nm and re.search('[，！？。]', nm[1]) else nm
+        if not art and self.tint:
+            art = arts.flash(t, [n for n in self.names() if n in t])
+        fighting = to and any((x in self.foes or now - self.aims.get(x, (0, 0))[1] < 20 for x in (lead, to)))
+        if not art and (not (nm and fighting)):
+            if to and re.search('[，！]', t):
+                self.wind = (lead, to, t, now, nm and nm[1])
+            return False
+        if not (self.pair(lead, to) if to else lead in self.sides):
+            return False
+        if art and art['ult']:
+            if not art.get('after') and (not art['id']) and self.run and (self.run[0] == lead) and (now - self.run[1] < 3):
+                art = _or(art, {'follow': True})
+            self.run = (lead, now)
+        if art and art.get('follow') and (not to):
+            return True
+        self.side_move(lead, to, art['name'] if art else nm[1], t, art)
+        return True
+
+    def p_flash(self, lead, foe, t):
+        """表里没有、整句带色的绝招。只认正在打我的人和我自己出手的；接着上一招的几句不另报招名。"""
+        if arts.TALK.search(t) or (lead != '你' and lead != foe and (not self.foe_on_me(lead, t, True))) or (lead == foe and self.at_other(lead, t)):
+            return False
+        ours = [n for n in self.names() if n in t]
+        art = arts.flash(t, ours)
+        if not art:
+            return False
+        if self.run and self.run[0] == lead and (self.now - self.run[1] < 3):
+            art['follow'] = True
+        k = weapons.kind_of(weapons.seen(t, lead))
+        if k in weapons.CAN:
+            art['kind'] = k
+        self.run, self.last_combat, self.move_buf = ((lead, self.now), self.now, None)
+        self.emit_move(lead, art['name'], t, art=art)
+        s = self.masked(t, ours)
+        if len(self.new_arts) < 300 and (not re.search('[向朝对往](?!你|某|前|后|左|右|上|下|外|对方|对手|方|来|空|四)[\\u4e00-\\u9fff]{2,4}(?:[，！。就]|$)', s)):
+            self.new_arts.setdefault(re.sub('\\d+', 'N', s)[:140], (art['name'] or '', self.cur['kind']))
+        return True
+
+    def masked(self, t, names):
+        for n in sorted({*names, self.s['hero']['name'] or '你'}, key=len, reverse=True):
+            t = t.replace(n, '你' if n == '你' else '某')
+        return re.sub('\\d+', 'N', t)
+
+    def nameless(self, who, art, t, kind, style):
+        """记下一次叫不出名字的绝招。只在内存里攒着，不影响画面。"""
+        if not art or art.get('name') or (not art['ult']) or art.get('follow') or art.get('after') or (not t):
+            return
+        s = self.masked(t, [n for n in self.names() if n in t])
+        k = art.get('id') or s
+        if k not in self.unnamed and len(self.unnamed) >= 100:
+            return
+        x = self.unnamed.setdefault(k, {'n': 0, 'text': s[:300], 'art': art.get('id') or '', 'who': self.s['hero']['name'] or '' if who == '你' else who, 'place': (self.s['room'] or {}).get('name') or '', 'kind': kind, 'style': style})
+        x['n'] += 1
 
     def set_posture(self, p):
         if p != self.s['posture']:
@@ -1070,8 +1433,11 @@ class Parser:
         m = self.COME.match(t)
         if m:
             n = m[1]
+            self.arms.pop(n, None)
+            if m[3]:
+                self.arms[n] = {'name': m[3], 'kind': weapons.kind_of(m[3])}
             if not any((p['name'] == n for p in self.s['people'])):
-                p = {'name': n, 'id': None, 'title': '', 'npc': n in self.known_npcs, 'look': look_of(n), 'state': None, 'weapon': m[3]}
+                p = {'name': n, 'id': None, 'title': '', 'npc': n in self.known_npcs, 'look': look_of(n), 'species': self.kin(n), 'state': None, 'weapon': self.arms.get(n)}
                 if m[2] and slot_of(m[2]):
                     self.outfits[n] = _or(self.outfits.get(n) or {}, {slot_of(m[2]): m[2]})
                 if n in self.outfits:
@@ -1086,6 +1452,7 @@ class Parser:
         return False
 
     def people_leave(self, name, to=None, quiet=False):
+        self.arms.pop(name, None)
         for i, p in enumerate(self.s['people']):
             if p['name'] == name:
                 self.s['people'] = self.s['people'][:i] + self.s['people'][i + 1:]

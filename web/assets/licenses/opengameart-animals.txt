@@ -1,0 +1,22 @@
+动物素材署名（均来自 OpenGameArt.org，均已改动：裁剪、缩放、换色、改形、补动作）
+
+CC-BY 4.0  https://creativecommons.org/licenses/by/4.0/
+  鹿、熊、狮、虎、豹、狐、鱼  "[LPC] bears, deer, lions and more" by tapatilorenzo, adapted from work by Sevarihk
+    https://opengameart.org/content/lpc-bears-deer-lions-and-more
+
+CC-BY 3.0  https://creativecommons.org/licenses/by/3.0/
+  马、驴  "[LPC] Horses" by bluecarrot16  https://opengameart.org/content/lpc-horses
+  狗、猫  "[LPC] Cats and Dogs" by bluecarrot16  https://opengameart.org/content/lpc-cats-and-dogs
+  鸟  "[LPC] Birds" by bluecarrot16, commissioned by castelonia  https://opengameart.org/content/lpc-birds
+  牛、绵羊、鸡  "LPC style farm animals" by Daniel Eddeland  https://opengameart.org/content/lpc-style-farm-animals
+  山羊  "LPC Goat" by bluecarrot16, based on Daniel Eddeland, commissioned by Thomas Bruno  https://opengameart.org/content/lpc-goat
+  蜘蛛  "[LPC] Spider" by Stephen "Redshrike" Challener, contributed by William.Thompsonj  https://opengameart.org/content/lpc-spider
+  螃蟹  "Big Red Crab" by RAPIDPUNCHES  https://opengameart.org/content/big-red-crab
+
+OGA-BY 3.0  https://static.opengameart.org/OGA-BY-3.0.txt
+  蜈蚣、沙虫  "[LPC] Centipede" by FiveBrosStopMosYT, thanks to bluecarrot16, bzt, Ragnar Random  https://opengameart.org/content/lpc-centipede
+    压缩包内写的是 CC-BY-SA 3.0/4.0；这两张改过的图也按 CC-BY-SA 3.0 提供  https://creativecommons.org/licenses/by-sa/3.0/
+
+CC0 1.0
+  兔、野猪  "Animated Wild Animals" by ScratchIO；骆驼 "Camel" by fryhet；松鼠 "Pixel Squirrel" by alizard
+  蜂 "Wasp" by Spring, Puffolotti；蝎子 "Scorpy Scorp" by madameberry

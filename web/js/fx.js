@@ -5,7 +5,7 @@ import { colorsOf, BASE } from './effects.js';
 
 const out = k => 1 - (1 - k) ** 3, mix = (a, b, k) => a + (b - a) * k, R = Math.round, rnd = i => { const x = Math.sin(i * 127.1 + 3.7) * 43758.5; return x - Math.floor(x); };
 const FEET = new Set(['array_seal', 'lotus', 'bell_ward', 'gale_vortex', 'ascend', 'sword_rain', 'stone_spike', 'tribulation']);   // 这些素材的原点在脚下，其余在中间
-const MID = 42;   // 胸口离地多高
+const MID = 42, mid = a => a.mid ?? MID;   // 胸口离地多高；动物按各自的身子算，stage.js 填好
 
 export class Fx {
   constructor() { this.clear(); }
@@ -26,13 +26,13 @@ export class Fx {
   // 蓄势：脚下亮起来，气往身上收
   charge(e, a, t, dur, calm) {
     const [lt, md] = colorsOf(e.color); this.play(e.aura, e.color, a.x, a.y, t, dur + .15, { size: 1.15 * Math.min(1.3, e.size), loop: Math.max(1, dur * 1.6), back: true, alpha: .9 });
-    this.add(t, dur, (c, k) => { this.ring(c, a.x, a.y - 1, 34, .22, md, 2, 8, Math.floor(k * 30)); this.ring(c, a.x, a.y - MID, mix(56, 16, out(k)), 1, lt, 1, 6, Math.floor(k * 40)); }, true);
+    this.add(t, dur, (c, k) => { this.ring(c, a.x, a.y - 1, 34, .22, md, 2, 8, Math.floor(k * 30)); this.ring(c, a.x, a.y - mid(a), mix(56, 16, out(k)), 1, lt, 1, 6, Math.floor(k * 40)); }, true);
     if (!calm) this.burst(Math.round(e.sparks * .7), e.color, a.x, a.y - 4, t, { rx: 56, ry: 6, an: -1.57, spread: .4, v0: 25, v1: 90, g: -60, l0: .35, l1: .8, delay: dur * .7 });
   }
   // 打出去的第 i 发
   release(e, b, a, d, t, i, shots) {
-    const dir = a.x < d.x ? 1 : -1, z = e.size, sp = shots > 1 ? (i / (shots - 1) - .5) * 2 * e.spread : 0, x0 = a.x + (a.ox || 0) + dir * 24, y0 = a.y - 46, x1 = d.x - dir * 8, y1 = d.y - MID + sp * 26, [lt, md, dk] = colorsOf(e.color), last = e.last * (b.ult ? 1 : .8), fly = Math.max(.03, e.fly), total = fly + last, F = k => clamp(k * total / fly, 0, 1), O = k => clamp((k * total - fly) / last, 0, 1), seed = (t * 37 | 0) + i;
-    const S = (o = {}) => this.play(e.sprite, e.color, o.x ?? x1, d.y, t, o.dur || total, { size: z, dir, mid: MID - sp * 26, ...o });
+    const dir = a.x < d.x ? 1 : -1, z = e.size, sp = shots > 1 ? (i / (shots - 1) - .5) * 2 * e.spread : 0, x0 = a.x + (a.ox || 0) + dir * 24, y0 = a.y - mid(a) - 4, x1 = d.x - dir * 8, y1 = d.y - mid(d) + sp * 26, [lt, md, dk] = colorsOf(e.color), last = e.last * (b.ult ? 1 : .8), fly = Math.max(.03, e.fly), total = fly + last, F = k => clamp(k * total / fly, 0, 1), O = k => clamp((k * total - fly) / last, 0, 1), seed = (t * 37 | 0) + i;
+    const S = (o = {}) => this.play(e.sprite, e.color, o.x ?? x1, d.y, t, o.dur || total, { size: z, dir, mid: mid(d) - sp * 26, ...o });
     switch (e.shape) {
       case 'beam': this.add(t, total, (c, k) => {
         const f = F(k), o = O(k), X = mix(x0, x1 + dir * 14, f), h = Math.max(0, R((1 - o * o) * 4 * z)), L = Math.min(x0, X), w = Math.abs(X - x0); c.fillStyle = dk; c.globalAlpha = .5 * (1 - o); c.fillRect(R(L), y0 - h - 2, R(w), h * 2 + 5); c.globalAlpha = 1; c.fillStyle = md; c.fillRect(R(L), y0 - h, R(w), h * 2 + 1); c.fillStyle = '#fff'; if (h) c.fillRect(R(L), y0 - (h >> 1), R(w), h | 1); c.fillStyle = lt; for (let q = 0; q < 16; q++) c.fillRect(R(mix(x0, X, rnd(q + seed))), y0 + R((rnd(q * 3 + seed) - .5) * 26 * z * (.3 + o)), 3, 1);
@@ -47,11 +47,11 @@ export class Fx {
       case 'none': return;
       default: S({ dur: last + .06, up: b.i % 2 === 1, rot: b.i % 3 === 2 ? -.6 : 0 });
     }
-    if (e.also && i === 0) this.play(e.also, e.color, x1, d.y, t + fly * .7, last + .2, { size: z * .85, dir });
+    if (e.also && i === 0) this.play(e.also, e.color, x1, d.y, t + fly * .7, last + .2, { size: z * .85, dir, mid: mid(d) });
   }
   // 打中
   impact(e, b, a, d, t, calm) {
-    const dir = a.x < d.x ? 1 : -1, z = e.hitSize, x = d.x + (d.ox || 0) - dir * 4, y = d.y - MID, [lt, md] = colorsOf(e.color); this.play(e.hit, e.color, x, d.y, t, e.last + .1, { size: z, dir });
+    const dir = a.x < d.x ? 1 : -1, z = e.hitSize, x = d.x + (d.ox || 0) - dir * 4, y = d.y - mid(d), [lt, md] = colorsOf(e.color); this.play(e.hit, e.color, x, d.y, t, e.last + .1, { size: z, dir, mid: mid(d) });
     this.add(t, b.ult ? .11 : .07, c => { c.fillStyle = '#fff'; const r = b.ult ? 15 : 7; for (let i = 0; i < 8; i++) for (let q = 0; q < (i % 2 ? r * .6 : r * 1.5); q++) c.fillRect(R(x + Math.cos(i * .785) * q), R(y + Math.sin(i * .785) * q), 2, 2); });
     if (b.ult) this.add(t, .35, (c, k) => { this.ring(c, x, y, 10 + out(k) * 54, 1, k < .5 ? lt : md, 2, 5); this.ring(c, d.x, d.y - 1, 12 + out(k) * 70, .2, lt, 2); });
     if (!calm) this.burst(e.sparks, e.color, x, y, t, { v0: 30, v1: b.ult ? 190 : 100, g: 190, l1: b.ult ? .8 : .5 });
@@ -60,16 +60,16 @@ export class Fx {
   mark(kind, color, d, t, dur, calm) {
     if (!kind) return; const [lt, md] = colorsOf(color), id = (d.markId = (d.markId || 0) + 1), on = () => d.markId === id;
     this.add(t, dur, (c, k, T) => {
-      if (!on()) return; const x = d.x + (d.ox || 0), y = d.y, e = out(clamp(k * dur / .2, 0, 1)), S = calm ? 0 : T; c.globalAlpha = k > .8 ? (1 - k) / .2 : 1;
-      if (kind === 'lock') for (let i = 0; i < 3; i++) this.ring(c, x, y - 14 - i * 22, 22 + (1 - e) * 38, .26, i === 1 ? lt : md, 2, 7, Math.floor(S * 14 * (i % 2 ? 1 : -1)) + 900);
-      else if (kind === 'bind') { for (let i = 0; i < 4; i++) { const o = i * 1.57 + S * 2; c.fillStyle = i % 2 ? lt : md; for (let q = -22; q <= 22; q += 3) c.fillRect(R(x + q * e), R(y - 16 - i * 14 + Math.sin(q * .14 + o) * 4), 2, 2); } }
-      else for (let i = 0; i < 14; i++) { const v = (S * (.9 + rnd(i) * .7) + rnd(i * 7)) % 1, up = kind === 'burn'; c.fillStyle = v < .35 ? lt : md; const s = v < .5 ? 3 : 2; c.fillRect(R(x + (rnd(i * 3) - .5) * 34 + Math.sin(v * 6 + i) * 3), R(up ? y - 6 - v * 66 : y - 66 + v * 60), s, up ? s + 1 : s); }
+      if (!on()) return; const x = d.x + (d.ox || 0), y = d.y, e = out(clamp(k * dur / .2, 0, 1)), S = calm ? 0 : T, m = mid(d) / MID, w = Math.min(2.6, (d.half ?? 17) / 17); c.globalAlpha = k > .8 ? (1 - k) / .2 : 1;
+      if (kind === 'lock') for (let i = 0; i < 3; i++) this.ring(c, x, y - (14 + i * 22) * m, 22 * w + (1 - e) * 38, .26, i === 1 ? lt : md, 2, 7, Math.floor(S * 14 * (i % 2 ? 1 : -1)) + 900);
+      else if (kind === 'bind') { for (let i = 0; i < 4; i++) { const o = i * 1.57 + S * 2; c.fillStyle = i % 2 ? lt : md; for (let q = -22; q <= 22; q += 3) c.fillRect(R(x + q * e * w), R(y - (16 + i * 14) * m + Math.sin(q * .14 + o) * 4), 2, 2); } }
+      else for (let i = 0; i < 14; i++) { const v = (S * (.9 + rnd(i) * .7) + rnd(i * 7)) % 1, up = kind === 'burn'; c.fillStyle = v < .35 ? lt : md; const s = v < .5 ? 3 : 2; c.fillRect(R(x + (rnd(i * 3) - .5) * 34 * w + Math.sin(v * 6 + i) * 3), R(up ? y - (6 + v * 66) * m : y - (66 - v * 60) * m), s, up ? s + 1 : s); }
       c.globalAlpha = 1;
     });
   }
   inner(e, a, t, calm) { this.play(e.sprite, e.color, a.x, a.y, t, e.last, { size: e.size, dir: a.face || 1, back: e.sprite === 'pill_light' }); const [lt, md] = colorsOf(e.color); this.add(t, .6, (c, k) => { this.ring(c, a.x, a.y - 1, 18 + out(k) * 44, .22, lt, 2); this.ring(c, a.x, a.y - 1, 12 + out(k) * 32, .22, md, 2, 6); }, true); if (!calm) this.burst(e.sparks, e.color, a.x, a.y - 4, t, { rx: 50, ry: 4, an: -1.57, spread: .5, v0: 30, v1: 120, g: -50, l0: .4, l1: 1, delay: .4 }); }
   // 浮字：伤害、闪、挡、普通招名
-  word(s, x, y, t, col, o = {}) { this.words = this.words.filter(w => !(o.tag && w.tag === o.tag)); const near = this.words.filter(w => Math.abs(w.x - x) < 30 && t - w.t0 < .35 && !w.tag).length; this.words.push({ s, x: x + (o.tag ? 0 : near % 3 * 14 - (near ? 14 : 0)), y: y - (o.tag ? 0 : near * 7), t0: t, dur: o.dur || .9, col, big: o.big || 1, tag: o.tag, crit: o.crit }); if (this.words.length > 26) this.words.shift(); }
+  word(s, x, y, t, col, o = {}) { this.words = this.words.filter(w => !(o.tag && w.tag === o.tag)); const near = this.words.filter(w => Math.abs(w.x - x) < 30 && t - w.t0 < .35 && !w.tag).length; this.words.push({ s, x: x + (o.tag ? 0 : near % 3 * 14 - (near ? 14 : 0)), y: y - (o.tag ? 0 : near * 7), t0: t, dur: o.dur || .9, col, big: o.big || 1, tag: o.tag, crit: o.crit, auto: o.auto }); if (this.words.length > 26) this.words.shift(); }
 
   draw(c, t, back) {
     if (back) this.items = this.items.filter(f => t < f.t0 + f.dur);

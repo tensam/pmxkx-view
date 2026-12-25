@@ -89,7 +89,7 @@ def halt():
         except OSError: pass
     while guarding() and time.monotonic() < end: time.sleep(.1)
     import guard, route                                     # 看护不在：剩下的自己收
-    if not guarding(): x = guard.Guard(DIR, 0); x.kill_relay(); x.tunnel.close()
+    if not guarding(): x = guard.Guard(DIR, 0); x.kill_relay(); x.stop_links()
     if route.root(): route.drop()
     while disk.held(at('relay.lock')) and time.monotonic() < end: time.sleep(.1)
     return not guarding() and not disk.held(at('relay.lock'))
@@ -124,9 +124,21 @@ def forward(conf):
 def fill(conf): return '' if (conf.get('ssh') or {}).get('ip') else '（把“%s”这几个字换成真的地址，就是你登录这台服务器时填的那个。）\n' % place(conf)
 
 
+OPEN = '这个网址谁都能打开看，这台服务器上的角色都在里面：角色名、画面和公开的游戏文字。\n密码、私聊、帮派和队伍频道、钱都不会出现，别人也不能操作你的角色。'
+
+
+def site(conf, g):
+    """固定网址现在能用就给出来。"""
+    return conf['share'] == 'link' and g and g.get('fixed') and os.path.exists(at('pass.json')) and (conf.get('public') or {}).get('site') or None
+
+
+def up(conf, g): return bool(g and (site(conf, g) or g.get('host') and g.get('good')))
+
+
 def address(conf, g):
     """→ (网址, 前面要先说的话)"""
-    c = '/#' + conf['code']
+    c = '/#' + conf['code']; s = site(conf, g)
+    if s: return 'https://' + s, ''
     if conf['share'] == 'link': return ('https://%s%s' % (g['host'], c) if g and g.get('host') else None), ''
     if conf['share'] == 'open': return 'http://%s:%d%s' % (place(conf), conf['web'], c), fill(conf)
     return 'http://127.0.0.1:%d%s' % (conf['web'], c), '先在你自己的电脑上（不是服务器上）打开一个新的命令行窗口，运行这一行，窗口别关：\n\n  %s\n\n%s再用这台电脑的浏览器打开：\n' % (forward(conf), fill(conf))
@@ -149,18 +161,24 @@ def show(_=None):
     elif url: print('看画面的网址：\n\n  ' + url + '\n' + first)
     else: print('网址还在准备，过一分钟再输入一次 pmxkx-view 。\n一直没有的话，输入 pmxkx-view open ，按提示换个办法。\n')
     inside = sum(c['state'] == 'inside' for c in s['conns'])
-    ok = not url or conf['share'] != 'link' or g.get('good')
+    ok = not url or conf['share'] != 'link' or up(conf, g)
     if conf['how'] == 'route' and not g.get('on') and not live(s): print('还没接上你的游戏，正在自动重试。这期间游戏照常能玩。')
     elif s.get('error') and not live(s): print(s['error'] + '。先看看游戏服务器是不是在维护。')
     else: print(('正常，%d 个角色在线。' % inside if inside else '正常。还没有角色连上来：在游戏里重新登录一次，画面就会动起来。') if ok else '网址暂时不通，正在自动恢复。游戏不受影响。')
-    print('谁拿到这个网址都能看。想换掉它：pmxkx-view new')
+    if site(conf, g): print(OPEN + '\n不想公开了：pmxkx-view leave')
+    else:
+        if conf['share'] == 'link' and conf.get('public') and url: print('固定网址暂时连不上，先用这个，好了会自动换回去。')
+        print('谁拿到这个网址都能看。想换掉它：pmxkx-view new')
+        if conf['share'] != 'link' and conf.get('public'): print('固定网址 https://%s 照样公开着，不想公开了：pmxkx-view leave' % conf['public'].get('site'))
     if g.get('waiting'): print('有新版本，等角色都下线后会自动换上。')
     print('版本 %s，%s' % (disk.now(DIR), '自动升级已关闭' if not conf.get('auto', True) else '上次检查新版：' + ago(u.get('checked'))))
 
 
 def new(_):
     """换网址：旧的马上作废，游戏不受影响。"""
-    conf = get('conf'); was = (get('guard') or {}).get('host'); conf['code'] = new_code(); put('conf', conf)
+    conf = get('conf'); g = get('guard') or {}; was = g.get('host')
+    if site(conf, g) and not was: print('现在用的是大家共用的固定网址，不用换。不想公开了就输入 pmxkx-view leave 。\n'); return show()
+    conf['code'] = new_code(); put('conf', conf)
     if conf['share'] == 'link' and guarding():
         with open(at('renew'), 'w'): pass
         print('正在换，大约一分钟……')
@@ -172,18 +190,38 @@ def new(_):
     print('换好了，旧网址已经打不开。\n'); show()
 
 
-def share(how):
+def leave(_):
+    """退出固定网址：别人马上看不到了，换回只有拿到网址的人才能看的办法。"""
+    conf = get('conf')
+    if not conf.get('public') and not os.path.exists(at('pass.json')): print('本来就没有公开。\n'); return show()
+    disk.drop(at('pass.json')); conf.pop('public', None); put('conf', conf); on = guarding(); on and time.sleep(2.5)
+    print('画面已经不公开了。\n')
+    if on and conf['share'] == 'link': print('正在换成只有拿到网址的人才能看的办法，要一两分钟……'); waiting(conf)
+    show()
+
+
+def waiting(conf, secs=130):
+    """等网址通。"""
+    end = time.monotonic() + secs
+    if conf['share'] != 'link': time.sleep(2.5)
+    while conf['share'] == 'link' and time.monotonic() < end:
+        if up(conf, get('guard')): return True
+        time.sleep(.5)
+    return False
+
+
+def share(how, file=None):
     conf = get('conf'); was = conf['share']; conf['share'] = how
     if how == 'link':
         import tunnel
+        if file:
+            why = tunnel.load(DIR, file)
+            if why: die('没成：%s。还是用原来的办法看。' % why)
         if not os.path.exists(tunnel.program(DIR) or '/-'):
             print('正在准备……'); why = tunnel.fetch(DIR, conf.get('cf'))
-            if why: die('没成：%s。还是用原来的办法看。' % why)
+            if why: die('没成：%s。还是用原来的办法看。\n%s' % (why, tunnel.by_hand()))
     put('conf', conf)
-    if how == 'link' and guarding():
-        for _ in range(260):
-            if (get('guard') or {}).get('good'): break
-            time.sleep(.5)
+    if how == 'link' and guarding(): waiting(conf)
     elif was != how: time.sleep(2.5)
     if how == 'open': print('还要在阿里云放行一次，只做一次：\n\n%s\n\n这种办法没有加密：同一条网络上的人有可能看到画面内容。画面里没有密码，也不能操作。\n' % door(conf))
     show()
@@ -285,6 +323,7 @@ pmxkx-view upgrade     现在就升级（平时会自动升级）
 pmxkx-view auto off    关掉自动升级（auto on 打开）
 pmxkx-view stop        停止       pmxkx-view start  再打开
 pmxkx-view uninstall   卸载，恢复原样
+pmxkx-view leave       不再把画面公开给大家看（开通过固定网址的才用得上）
 
 网址打不开时换个办法看：
 pmxkx-view open        在阿里云放行以后直接看
@@ -300,7 +339,7 @@ def main(args):
         if os.path.exists(at('stopped')): return
         disk.recover(DIR); os.execv(sys.executable, [sys.executable, '-I', '-B', os.path.join(DIR, 'now/app/guard.py'), DIR, str(f.fileno())])
     if do == '_keep': return keep()
-    table = {'': show, 'status': show, 'new': new, 'auto': auto, 'upgrade': upgrade, 'start': start, 'stop': stop, 'uninstall': uninstall, 'open': lambda a: share('open'), 'local': lambda a: share('local'), 'link': lambda a: share('link')}
+    table = {'': show, 'status': show, 'new': new, 'auto': auto, 'upgrade': upgrade, 'start': start, 'stop': stop, 'leave': leave, 'uninstall': uninstall, 'open': lambda a: share('open'), 'local': lambda a: share('local'), 'link': lambda a: share('link', a[0] if a else None)}
     if do not in table: print('没有“%s”这个用法。\n\n%s' % (do, HELP), file=sys.stderr); sys.exit(2)
     as_root(args)
     if not get('conf') and do != 'uninstall': die('还没有装好，请把安装那一行再粘贴一次。')

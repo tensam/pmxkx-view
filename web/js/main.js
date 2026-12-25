@@ -11,13 +11,14 @@ const stage = new Stage($('#stage'), calm); app.stage = stage;
 app.pos = () => ({ here: app.s && app.s.room && app.s.room.id, trail: app.trail });
 
 // ---- 模型合并：每种事件改快照里的哪一块 ----
-const WHOLE = { conn: 'conn', hero: 'hero', vitals: 'vitals', room: 'room', equip: 'equip', time: 'time', sky: 'sky', mission: 'mission', realm: 'realm', support: 'support', kit: 'kit' };
+const WHOLE = { conn: 'conn', hero: 'hero', vitals: 'vitals', room: 'room', equip: 'equip', time: 'time', sky: 'sky', mission: 'mission', realm: 'realm', support: 'support', track: 'track', sheet: 'sheet', today: 'today', kit: 'kit', party: 'party' };
 export function merge(s, type, d) {
   if (WHOLE[type]) s[WHOLE[type]] = d;
   else if (type === 'people') { s.people = d.people; s.items = d.items; }
   else if (type === 'person.enter') s.people = [...(s.people || []), d];
   else if (type === 'person.leave') { const i = (s.people || []).findIndex(p => d.id ? p.id === d.id : p.name === d.name); if (i >= 0) s.people.splice(i, 1); }
   else if (type === 'person.gear') { for (const p of s.people || []) if (p.name === d.name) p.worn = d.worn; }
+  else if (type === 'person.arm') { const p = (s.people || []).findLast(p => p.name === d.name); if (p) p.weapon = d.weapon; if (s.combat && s.combat.enemy && s.combat.enemy.name === d.name) s.combat.enemy.weapon = d.weapon; }
   else if (type === 'posture') s.posture = d.posture;
   else if (type === 'skill') { const { id, ...x } = d; (s.skills ||= {})[id] = x; }
   else if (type === 'log') { (s.log ||= []).push(d); if (s.log.length > 80) s.log.splice(0, s.log.length - 80); }
@@ -26,12 +27,15 @@ export function merge(s, type, d) {
   else if (type === 'combat.end') s.combat = null;
   else if (s.combat && type === 'combat.damage') s.combat[d.on === 'me' ? 'taken' : 'dealt'] += d.amount || 0;
   else if (s.combat && type === 'combat.condition' && s.combat.enemy && (!d.name || d.name === s.combat.enemy.name)) Object.assign(s.combat.enemy, { tier: d.tier, tierText: d.tierText });
+  if (type === 'effect' && d.long) s.effects = [...(s.effects || []).filter(e => e.on !== d.on || e.id !== d.id || e.name !== d.name), ...d.phase === 'on' ? [d] : []];
+  if (type === 'combat.end') s.effects = (s.effects || []).filter(e => e.on === 'me');
   if (type === 'room') { s.people = []; s.items = []; }
 }
 function walked(r) { if (r && r.id && app.trail.at(-1) !== r.id) { app.trail.push(r.id); if (app.trail.length > 40) app.trail.shift(); } }
 
 let panels, dirty = true;
 function take(m) {
+  if (m.type === 'snapshot' || m.type === 'effect') for (const e of m.type === 'effect' ? [m.data] : m.data.effects || []) e.at = performance.now();   // 收到的时刻，切回页面时好算还剩几秒
   if (m.type === 'team') { app.team = m.data; return panels.update('team'); }
   if (m.type === 'raw') return panels.rawAdd([m.data]);
   if (m.type === 'raw.history') return panels.rawAdd(m.data, true);
@@ -47,10 +51,11 @@ app.toast = toast;
 let retry; function link() {
   clearTimeout(retry); if (app.ws) { app.ws.onclose = null; app.ws.close(); }
   const w = app.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/stream?c=${app.char}`);
-  w.onopen = () => { app.tries = 0; toast(''); if (app.wantRaw) w.send('{"type":"raw","on":true}'); };
+  w.onopen = () => { app.tries = 0; toast(''); if (app.wantScreen) w.send('{"type":"screen","on":true}'); if (app.wantRaw) w.send('{"type":"raw","on":true}'); };
   w.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } if (m.char && m.char !== app.char && m.type !== 'team') return; take(m); };
   w.onclose = e => { app.ws = null; if (FRIEND && e.code === 4003) return void location.reload(); if (FRIEND && e.code === 4001) return void (e.reason ? app.pick(e.reason) : enter()); app.tries++; if (app.tries > 1) toast(FRIEND ? '画面断了，正在重连。游戏不受影响。' : navigator.onLine === false ? '手机没有网络，等网络恢复。' : '画面断了，正在重连。角色照常在玩。'); retry = setTimeout(link, Math.min(15000, 700 * 2 ** app.tries)); };
 }
+app.screen = on => { app.wantScreen = on; if (app.ws && app.ws.readyState === 1) app.ws.send(JSON.stringify({ type: 'screen', on })); };
 app.raw = on => { app.wantRaw = on; if (app.ws && app.ws.readyState === 1) app.ws.send(JSON.stringify({ type: 'raw', on })); };
 app.control = async (action, id = app.char, extra = {}) => { try { await api('/control?c=' + id, { body: { action, ...extra } }); toast('已发出', true); } catch (e) { toast(e.message); toastT = setTimeout(() => toast(''), 6000); } };
 app.pick = id => { app.char = id; try { localStorage.setItem('char', id); } catch { /* 无痕模式 */ } const k = panels.open; panels.close(true); app.s = null; link(); if (k && k !== 'team') return; };
@@ -72,9 +77,10 @@ async function enter() {
   } catch (e) { if (FRIEND && e.status === 401) return void location.reload(); toast((e.net ? '网页没连上服务器：' : '服务器在，但接口出错：') + e.message); setTimeout(enter, Math.min(15000, 2000 * 1.5 ** enters++)); }
 }
 if (!FRIEND) $('#mini').onclick = () => panels.toggle('map');
+$('#party').onclick = () => panels.toggle('party');
 $('#who').onclick = async () => {
   const b = $('#chars'), w = $('#who'); if (!b.hidden) { b.hidden = true; w.setAttribute('aria-expanded', 'false'); return; }
-  try { const { characters } = await api('/characters'); b.replaceChildren(...characters.map(c => el('button', { type: 'button', role: 'option', 'aria-selected': String(c.id === app.char), onclick: () => { b.hidden = true; w.setAttribute('aria-expanded', 'false'); if (c.id !== app.char) app.pick(c.id); } }, el('b', {}, c.name || (FRIEND ? '无名侠客' : '还没认出名字')), el('span', {}, hud.modeText(c))))); b.hidden = false; w.setAttribute('aria-expanded', 'true'); } catch (e) { toast(e.message); }
+  try { const { characters } = await api('/characters'); b.replaceChildren(...characters.map(c => el('button', { type: 'button', role: 'option', 'aria-selected': String(c.id === app.char), onclick: () => { b.hidden = true; w.setAttribute('aria-expanded', 'false'); if (c.id !== app.char) app.pick(c.id); } }, el('b', {}, c.name || (FRIEND ? '无名侠客' : '还没认出名字')), el('span', {}, c.team ? el('em', {}, '组队中') : null, hud.modeText(c))))); b.hidden = false; w.setAttribute('aria-expanded', 'true'); } catch (e) { toast(e.message); }
 };
 let lastMin = 0, seen = null;
 // 绝招演完才换场，换场前地名和小地图也留在原处，不能比画面先走

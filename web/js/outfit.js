@@ -1,6 +1,7 @@
 // 换装：在素材人物身上按像素换衣服。素材是整张画好的，这里先认出头发、皮肤、衣服、腿、靴、兵器，再换色、画甲片、加袍摆、肩甲、帽子、披风、胡须。
 // 一身衣服（outfit）的写法见 gear.js。结果由 assets.js 按帧存着，同一身只算一次。
 import { hsl, rgb, unhsl, keep } from './assets.js';
+import { drawArms } from './arms.js';
 
 const EDGE = [20, 18, 28], PAD = 14;
 // 各套素材的底子：衣服区、腿区、靴区的平均亮度（换色时按它算明暗），steel 兵器是不是铁的，wood 杆子的 [色相起, 止, 最低饱和度]
@@ -31,7 +32,8 @@ const ramp = col => { const c = rgb(col), pale = hsl(...c)[2] > .68; return pale
 // 一身衣服 → assets.frame 的 paint
 export const wear = o => { const key = 'W' + JSON.stringify(o); return keep(key, () => ({ key, pad: PAD, fn: (p, at) => dressUp(p, at, o) })); };
 
-function dressUp(p, { w, h, ox, oy, name, head, anim }, o) {
+function dressUp(p, at, o) {
+  const { w, h, ox, oy, name, head, anim } = at;
   const B = BODY[name]; if (!B || !head) return; const n = w * h, [hx, hy, hw, hh] = head, X0 = hx + ox, Y0 = hy + oy, cx = X0 + hw / 2, neck = Y0 + hh, foot = oy;   // 都换成图里的坐标
   const waist = Math.min(foot - 14, neck + (name === 'spearman' ? 15 : 18)), knee = Math.round(waist + (foot - waist) * .42), boot = Math.round(foot - Math.max(7, (foot - waist) * .37));
   const solid = new Uint8Array(n), er = new Uint8Array(n), body = new Uint8Array(n), kind = new Uint8Array(n);   // kind: 1 皮肤 2 头发 3 上身 4 腿 5 靴 6 兵器 7 腰带
@@ -52,7 +54,10 @@ function dressUp(p, { w, h, ox, oy, name, head, anim }, o) {
   if (name === 'heroine') for (let i = 0; i < n; i++) if (kind[i] === 6 && ((i / w) | 0) > neck + 1) { const [H, S] = hsl(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]); if ((H > 330 || H < 8) && S > .45) kind[i] = 3; }   // 伸直的胳膊、飘带太细，按颜色认回衣服
   // 零星几点像皮肤的（葫芦、镶边）归到旁边的衣服里
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (kind[i] !== 1 || y < neck + 6) continue; let q = 0; for (const d of [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1]) if (kind[i + d] === 1) q++; if (q < 3) kind[i] = y <= waist + 8 ? 3 : y < boot ? 4 : 5; }
-  if (o.bare) { if (name === 'monk') for (let i = 0; i < n; i++) if (kind[i] && !body[i] && Math.abs(i % w - cx) > 13) kind[i] = 6; disarm(p, w, h, kind, solid, er); }
+  if (o.bare || o.prop) {
+    // 头发上沾着的竹杖绿边、女侠头顶的紫色剑光，不归在兵器里会留下来
+    if (name === 'staffbeggar' || name === 'heroine') for (let i = 0; i < n; i++) if (kind[i] && ((i / w) | 0) < neck + 1) { const q = i * 4, [H, S, L] = hsl(p[q], p[q + 1], p[q + 2]); if (name === 'heroine') { if (H > 280 && H < 328 && S > .3 && L > .2 || kind[i] !== 1 && L > .6) kind[i] = 6; } else if (kind[i] !== 1 && H > 45 && H < 170 && S > .18) { const g = Math.round(255 * Math.min(L, .2)); p[q] = g; p[q + 1] = g - 2; p[q + 2] = g; kind[i] = body[i] ? 2 : 6; } }
+    if (name === 'monk') for (let i = 0; i < n; i++) if (kind[i] && !body[i] && Math.abs(i % w - cx) > 13) kind[i] = 6; disarm(p, w, h, kind, solid, er); }
   const set = (i, c) => { const q = i * 4; p[q] = c[0]; p[q + 1] = c[1]; p[q + 2] = c[2]; p[q + 3] = 255; }, lum = i => hsl(p[i * 4], p[i * 4 + 1], p[i * 4 + 2])[2];
   const main = ramp(o.body), trim = ramp(o.trim || '#d9a441'), legs = ramp(o.legs || '#3a3a46'), boots = ramp(o.boots || '#33303c'), glove = o.hands ? ramp(o.hands) : null;
   const tone = (R, l, mean) => { const k = l / mean; return l < .07 ? EDGE : k < .55 ? R[0] : k < .85 ? R[1] : k < 1.22 ? R[2] : k < 1.6 ? R[3] : R[4]; };
@@ -106,6 +111,7 @@ function dressUp(p, { w, h, ox, oy, name, head, anim }, o) {
   }
   // ---- 披风：画在人后面 ----
   if (o.cape) { const C = ramp(o.cape), y0 = neck + 1, y1 = foot - 9; for (let y = y0; y < y1; y++) { const u = (y - y0) / (y1 - y0), l = cx - 11 - u * (anim === 'walk' ? 13 : 8) + Math.sin(u * 5) * 1.2, r = cx + 4 + u * 3; for (let x = Math.round(l); x <= r; x++) { const v = x - l; plot(x, y, v < 1 || y >= y1 - 1 ? EDGE : y >= y1 - 3 ? trim[2] : Math.sin(v * .9 + u * 2) > .5 ? C[1] : C[2], true); } } }
+  if (o.prop) drawArms(p, at, o.prop, o.arms, i => kind[i] === 1);
 }
 // 空着手：把兵器那些像素抹掉。压在身上的用旁边的衣料补上，露在外面的擦成透明，再清掉剩下的描边和碎点
 function disarm(p, w, h, kind, solid, er) {

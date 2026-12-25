@@ -6,7 +6,7 @@ import json, os, re, shutil, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import cli, disk, find
+import cli, disk, find, ticket
 
 say = lambda t='': print(t, flush=True)
 
@@ -61,12 +61,31 @@ def look(o):
 WHAT = '装好以后，你的游戏会先经过这台服务器上的小程序，画面放到一个网址上，手机和电脑都能看。\n只看不操作，密码不会出现在画面里。以后有新版会自己换上，随时可以卸载恢复原样。\n'
 
 
+def public_text(k): return '\n还会把这台服务器上的角色都放到大家共用的网页 https://%s 上，不用访问码，谁都能打开看：角色名、画面和公开的游戏文字。\n密码、私聊、帮派和队伍频道、钱都不会出现，别人也不能操作。随时可以输入 pmxkx-view leave 退出。\n' % k['site']
+
+
+def opened():
+    """开通码：从环境里拿，拿到就抹掉，免得传给后面起的程序。→ 内容，没有给就是 None。"""
+    t = os.environ.pop('PMXKX_PASS', None)
+    if t == '-': t = sys.stdin.readline()                     # 转成管理员时从管道里来，不进命令行
+    if not (t or '').strip(): return None, ''
+    k = ticket.read(t)
+    if not k: cli.die('开通码不完整或者抄错了，请把那一整行重新复制一次。什么都没有改动。')
+    return k, t.strip()
+
+
+def join(k, conf):
+    """记下开通码，把过滤后的那个口打开。先存凭据再改设置。"""
+    port = (conf.get('public') or {}).get('port') or free(8770, '127.0.0.1', 1, [conf['web']] + [x[0] for x in conf['listen']])
+    cli.put('pass', k); conf['public'] = ticket.public(k, port); cli.put('conf', conf)
+
+
 def rows_text(rows): return ''.join('  %s 第 %d 行\n' % r[:2] for r in rows)
 
 
 def agree(o, names, rows, how):
     """→ 问来的服务器地址（没问就是 None）。不答应就退出。"""
-    text = '\n' + WHAT + ('\n要把脚本里的游戏地址改成先到小程序，一共这几行（先备份，卸载时还原）：\n%s' % rows_text(rows) if how == 'script' else '')
+    text = '\n' + WHAT + (public_text(o['pass']) if o['pass'] else '') + ('\n要把脚本里的游戏地址改成先到小程序，一共这几行（先备份，卸载时还原）：\n%s' % rows_text(rows) if how == 'script' else '')
     if names:
         if o['yes']: say(text); return None
         x = cli.ask(text + '\n输入 y 回车就开始装： ')
@@ -109,6 +128,21 @@ def again(o, DIR):
         else: disk.flip(DIR, v); say('已经换成 %s 。' % v)
     else: say('已经是最新版 %s 。' % old)
     if o['server'] and o['server'] not in conf['servers']: say('要换游戏服务器，请先 pmxkx-view uninstall 再装。')
+    k = o['pass']; conf = cli.get('conf')
+    if k and k != cli.get('pass'):
+        x = True if o['yes'] else cli.ask(public_text(k) + '\n输入 y 回车就开通： ')
+        if x is None: cli.die(public_text(k) + '\n没有开通：要你点头才行。把那一行最后的 bash 换成 bash -s -- --yes 再运行一次。')
+        if x:
+            was, conf['share'] = conf['share'], 'link'; join(k, conf); import tunnel; why = tunnel.fetch(DIR, conf.get('cf'))
+            if why: conf['share'] = was; cli.put('conf', conf); cli.die('开通码记下了，但要用的程序%s，每小时会自动再试。\n%s' % (why, tunnel.by_hand()))
+            say('正在开通，要一两分钟。游戏不会断线……'); cli.launch()
+            for _ in range(260):
+                if cli.site(conf, cli.get('guard')): break
+                time.sleep(.5)
+            else:
+                say('固定网址还没通，会一直自动重试。')
+                if was != 'link': conf['share'] = was; cli.put('conf', conf)      # 原来的办法照旧能看
+        else: say('没有开通，别的照旧。')
     say(); cli.start([])
 
 
@@ -121,11 +155,11 @@ def leave_old(DIR, yes):
 
 
 def main(args):
-    o = options(args); up = os.path.expanduser('~/.local/share/pmxkx-view'); root = os.geteuid() == 0; asked = os.environ.get('PMXKX_DIR')
+    k, raw = opened(); o = options(args); o['pass'] = k; up = os.path.expanduser('~/.local/share/pmxkx-view'); root = os.geteuid() == 0; asked = os.environ.get('PMXKX_DIR')
     mine = asked or ('/opt/pmxkx-view' if root else up)
     if not root and not asked and not os.path.exists(os.path.join(up, 'now')) and not os.environ.get('PMXKX_NOROOT') and shutil.which('sudo') and (cli.quietly('sudo', '-n', 'true') or subprocess.CompletedProcess([], 1)).returncode == 0:
         keep = ['%s=%s' % (k, os.environ[k]) for k in ('SSH_CONNECTION',) if k in os.environ] + ['PMXKX_USER=' + cli.ssh()['user'], 'HOME=' + os.path.expanduser('~')]
-        sys.stdout.flush(); sys.exit(subprocess.call(['sudo', '-n', 'env'] + keep + [sys.executable, '-I', '-B', os.path.abspath(__file__)] + args))
+        sys.stdout.flush(); sys.exit(subprocess.run(['sudo', '-n', 'env'] + keep + (['PMXKX_PASS=-'] if k else []) + [sys.executable, '-I', '-B', os.path.abspath(__file__)] + args, **({'input': raw.encode() + b'\n'} if k else {})).returncode)
     if not root and os.path.isdir('/opt/pmxkx-view/v') and not asked: cli.die('这台服务器上已经用管理员身份装过了，输入 pmxkx-view 就能看网址。')
     DIR = cli.DIR = mine; os.environ['PMXKX_DIR'] = DIR; flat = next((d for d in (DIR,) + (() if asked else (up,)) if os.path.exists(os.path.join(d, 'app/cli.py'))), None)
     if os.path.exists(os.path.join(DIR, 'now')) and cli.get('conf'): return again(o, DIR)
@@ -151,13 +185,14 @@ def main(args):
         listen = listen[:20]
     link = '/usr/local/bin/pmxkx-view' if root and not asked else os.path.expanduser('~/.local/bin/pmxkx-view')
     conf = {'listen': listen, 'web': web, 'share': o['share'], 'how': how, 'auto': True, 'servers': names, 'code': cli.new_code(), 'ssh': cli.ssh(), 'link': link}
-    more = disk.load(os.environ.get('PMXKX_CONF') or '/-') or {}; conf.update(more); cli.put('conf', conf)      # PMXKX_CONF 只在测试时用
+    more = disk.load(os.environ.get('PMXKX_CONF') or '/-') or {}; conf.update(more); k and join(k, conf); cli.put('conf', conf)      # PMXKX_CONF 只在测试时用
     os.makedirs(os.path.dirname(link), exist_ok=True)
     if os.path.islink(link) or not os.path.exists(link): disk.drop(link); os.symlink(DIR + '/now/pmxkx-view', link)
     else: say('%s 已经是别的文件，没有动它。' % link)
+    missed = None
     if conf['share'] == 'link':
         import tunnel
-        why = tunnel.fetch(DIR, conf.get('cf'))
+        missed = why = tunnel.fetch(DIR, conf.get('cf'))
         if why: conf['share'] = 'open'; cli.put('conf', conf); disk.note(DIR, '看画面的网址：' + why)
     boots = cli.boot(); cli.launch()
     if not cli.ready(30): cli.die('装上了，但没能打开。游戏不受影响。\n把这个文件发给给你这个程序的人：%s' % cli.at('log.txt'))
@@ -173,18 +208,15 @@ def main(args):
         if not done: how = conf['how'] = 'manual'; cli.put('conf', conf)
     url = None
     if conf['share'] == 'link':
-        for _ in range(260):
-            g = cli.get('guard') or {}
-            if g.get('host') and g.get('good'): break
-            time.sleep(.5)
-        else: conf['share'] = 'open'; cli.put('conf', conf); time.sleep(2.5)
+        if not cli.waiting(conf, 190 if k else 130): conf['share'] = 'open'; cli.put('conf', conf); time.sleep(2.5)
     url, first = cli.address(conf, cli.get('guard') or {})
     if conf['share'] == 'open': say('\n自动网址在这台服务器上用不了，要自己放行一次（只做一次）：\n\n%s\n\n做完用手机或电脑打开这个网址：\n\n  %s\n%s\n这种办法没有加密。\n不想放行的话，过一小时输入 pmxkx-view link ，再试一次自动网址，有时只是对方一时忙。\n两样都不行就输入 pmxkx-view local ，用自己电脑上的命令行看。' % (cli.door(conf), url, first))
     elif conf['share'] == 'local': say('\n' + first + '\n  ' + url)
     else: say('\n好了。用手机或电脑打开这个网址：\n\n  ' + url)
+    if missed: import tunnel; say(('\n固定网址要用的程序%s，每小时会自动再试，下载好了你的角色才会出现在大家共用的网页上。\n' if k else '\n自动网址要用的程序%s，每小时会自动再试。\n') % missed + tunnel.by_hand())
     if how == 'manual': say('\n还差一步，在这台服务器上做：把客户端脚本里 #session 那一行的地址 %s 换成 127.0.0.1 ，后面的数字写 %d 。' % (main[0], port))
     say('\n然后在游戏里重新登录一次，画面就会动起来。')
-    say('谁拿到这个网址都能看，别发到群里。以后想再看网址，输入 %s' % ('pmxkx-view' if any(os.path.realpath(os.path.join(p, 'pmxkx-view')) == os.path.realpath(link) for p in os.environ.get('PATH', '').split(':')) else link))
+    say((cli.OPEN if cli.site(conf, cli.get('guard')) else '谁拿到这个网址都能看，别发到群里。') + '以后想再看网址，输入 %s' % ('pmxkx-view' if any(os.path.realpath(os.path.join(p, 'pmxkx-view')) == os.path.realpath(link) for p in os.environ.get('PATH', '').split(':')) else link))
     if how == 'script' : say('脚本已经改好，正开着的客户端要重新读一次脚本，或者退出再打开。')
     if not boots: say('这台服务器重启以后，要输入一次 pmxkx-view 才会再打开。')
 

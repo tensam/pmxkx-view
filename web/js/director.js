@@ -11,7 +11,8 @@ export class Queue {
   // 找挨着的、同一个人的两拍普通招并起来；没有挨着的就丢最早的普通招；全是绝招就都留着
   squeeze() {
     const q = this.q, plain = b => !b.ult;
-    for (let i = 1; i < q.length; i++) { const a = q[i - 1], b = q[i]; if (plain(a) && plain(b) && a.by === b.by && a.foe === b.foe) { b.hits = [...a.hits, ...b.hits]; b.n = (a.n || 1) + (b.n || 1); b.at = a.at; q.splice(i - 1, 1); return true; } }
+    for (let i = 1; i < q.length; i++) { const a = q[i - 1], b = q[i]; if (plain(a) && plain(b) && a.by === b.by && a.foe === b.foe) { b.hits = [...a.hits, ...b.hits]; b.n = (a.n || 1) + (b.n || 1); b.at = a.at; if (a.auto && !b.auto) for (const k of ['auto', 'name', 'art', 'style', 'kind']) b[k] = a[k]; q.splice(i - 1, 1); return true; } }   // 自己触发的绝招并进来也要留名
+    for (let i = 0; i < q.length - 1; i++) if (plain(q[i]) && !q[i].auto) { q.splice(i, 1); return true; }
     for (let i = 0; i < q.length - 1; i++) if (plain(q[i])) { q.splice(i, 1); return true; }
     return false;
   }

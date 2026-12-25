@@ -16,7 +16,7 @@ export function sheet(name) {
   const img = image(name + '.webp'); return s.map && img ? { img, map: s.map } : null;
 }
 // 取一帧，paint 是换色办法 { key, fn(像素数组) }。返回 { cv, dx, dy }，dx/dy 是相对脚底的偏移
-// 换装的 paint 还带 pad（四周留白，给帽子、披风）和 on（在另一个 paint 的结果上再画，描边残影用），fn 另收 { w, h, ox, oy, head, name }
+// 换装的 paint 还带 pad（四周留白，给帽子、披风）和 on（在另一个 paint 的结果上再画，描边残影用），fn 另收 { w, h, ox, oy, head, name, anim, i 第几帧 }
 export function frame(name, anim, i, paint) {
   const k = `${name}|${anim}|${i}|${paint ? paint.key : ''}`, old = frames.get(k); if (old) { frames.delete(k); frames.set(k, old); return old; }
   const s = sheet(name), pad = paint && paint.pad || 0, hs = pad ? heads() : null; if (!s || pad && !hs) return null;
@@ -24,7 +24,7 @@ export function frame(name, anim, i, paint) {
     const f = frame(name, anim, i, paint.on); if (!f) return null; const cv = canvas(f.cv.width, f.cv.height), c = cv.getContext('2d'), d = f.cv.getContext('2d').getImageData(0, 0, cv.width, cv.height); paint.fn(d.data); c.putImageData(d, 0, 0); r = { cv, dx: f.dx, dy: f.dy };
   } else {
     const key = s.map[anim] ? anim : s.map.idle ? 'idle' : Object.keys(s.map)[0], an = s.map[key], n = Math.min(i, an.f.length - 1), f = an.f[n], cv = canvas(f[2] + pad * 2, f[3] + pad * 2), c = cv.getContext('2d', paint ? { willReadFrequently: true } : undefined), id = name.split('/')[1], h = hs && hs[id];
-    c.drawImage(s.img, f[0], f[1], f[2], f[3], pad, pad, f[2], f[3]); if (paint) { const d = c.getImageData(0, 0, cv.width, cv.height); paint.fn(d.data, { w: cv.width, h: cv.height, ox: pad - f[4], oy: pad - f[5], name: id, anim: key, head: h ? [...(h[key] || h.idle)[n], ...h.box] : null }); c.putImageData(d, 0, 0); }
+    c.drawImage(s.img, f[0], f[1], f[2], f[3], pad, pad, f[2], f[3]); if (paint) { const d = c.getImageData(0, 0, cv.width, cv.height); paint.fn(d.data, { w: cv.width, h: cv.height, ox: pad - f[4], oy: pad - f[5], name: id, anim: key, i: n, head: h ? [...(h[key] || h.idle)[n], ...h.box] : null }); c.putImageData(d, 0, 0); }
     r = { cv, dx: f[4] - pad, dy: f[5] - pad };
   }
   frames.set(k, r); if (frames.size > MAX) frames.delete(frames.keys().next().value); return r;

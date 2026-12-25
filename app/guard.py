@@ -16,7 +16,7 @@ TICK, BEAT, TRIAL, STEADY = .5, 5, 60, 12          # 秒：看一轮、续一次
 
 def check():
     """新版的自检：每个模块都装得上。"""
-    import cli, find, key, relay, route, setup, tap, tunnel, update, viewer
+    import viewer, cli, find, key, relay, route, setup, tap, ticket, tunnel, update      # viewer 打头：它把 parser 装好，过滤那几个模块才装得上
     assert key.N.bit_length() == 3072 and viewer.LOGIN % '' and disk; return 0
 
 
@@ -29,7 +29,7 @@ class Guard:
         self.kind, self.on, self.miss, self.again, self.ips, self.falls, self.relay, self.empty = None, False, 0, 0, set(), [], 0, None
         self.busy, self.say, self.told, self.want, self.mode = threading.Lock(), None, {}, None, None
         self.trial = disk.load(self.at('trying.json')); self.since, self.fine = time.monotonic(), None
-        self.read(); self.tunnel = tunnel.Tunnel(dir, self.note)
+        self.read(); self.tunnel, self.fixed = tunnel.Tunnel(dir, self.note), tunnel.Fixed(dir, self.note)
 
     def at(self, n): return os.path.join(self.dir, 'run', n)
     def note(self, t): disk.note(self.dir, t)
@@ -113,6 +113,25 @@ class Guard:
             self.ips = self.ips | {i for i in got if not i.startswith(('127.', '0.'))}
 
     # ---- 网址 ----
+    def key(self):
+        """开通码里的内容；没有开通就是 None。"""
+        import ticket
+        d = disk.load(self.at('pass.json')); return d if isinstance(d, dict) and ticket.right(d) and (self.conf.get('public') or {}).get('port') else None
+
+    def stop_links(self):
+        for t in (self.tunnel, self.fixed): t.d.get('pid') and t.close()
+
+    def links(self, key, link):
+        """看一眼两条网址。临时网址只在没有固定网址、或固定网址坏久了才开；等固定的稳住了再关。"""
+        f, x = self.fixed, self.tunnel
+        if key:
+            if f.step(self.conf['public']['port'], key): self.note('固定网址通了' if f.good else '固定网址暂时不通')
+        elif f.d.get('pid'): f.close()
+        on = x.d.get('pid'); need = link and (not key or f.lost() or on and not f.steady())
+        if os.path.exists(self.at('renew')): disk.drop(self.at('renew')); x.close(); x.next = 0
+        if not need: on and x.close()
+        elif x.step(self.conf['web']) and x.host: self.note('有新的网址了')
+
     def side(self):
         """单独一条线：查名字、看网址，都可能等很久，不能耽误续期。"""
         import tunnel
@@ -120,14 +139,13 @@ class Guard:
         while not self.done:
             now = time.monotonic()
             if now - last > (600 if self.ips else 15): last = now; self.names()
-            if self.conf.get('share') != 'link':
-                with self.busy: self.tunnel.d.get('pid') and self.tunnel.close()
+            key = self.key(); link = self.conf.get('share') == 'link'
+            if not link and not key:
+                with self.busy: self.stop_links()
             elif not os.path.exists(tunnel.program(self.dir) or '/-'):
                 if now > retry: retry = now + 3600; why = tunnel.fetch(self.dir, self.conf.get('cf')); why and self.note('看画面的网址：' + why)
             else:
-                with self.busy:
-                    if os.path.exists(self.at('renew')): disk.drop(self.at('renew')); self.tunnel.close(); self.tunnel.next = 0
-                    if self.tunnel.step(self.conf['web']) and self.tunnel.host: self.note('有新的网址了')
+                with self.busy: self.links(key, link)
             time.sleep(2)
 
     # ---- 升级 ----
@@ -189,8 +207,8 @@ class Guard:
 
     # ---- 主循环 ----
     def tell(self):
-        page = {'code': self.conf.get('code'), 'version': disk.now(self.dir), 'say': self.say or ''}
-        mine = {'pid': os.getpid(), 'on': self.on, 'host': self.tunnel.host, 'good': self.tunnel.good, 'waiting': bool(self.say)}
+        page = {'code': self.conf.get('code'), 'version': disk.now(self.dir), 'say': self.say or '', 'public': self.conf.get('public')}
+        mine = {'pid': os.getpid(), 'on': self.on, 'host': self.tunnel.host, 'good': self.tunnel.good, 'fixed': self.fixed.good and bool(self.fixed.d.get('pid')), 'waiting': bool(self.say)}
         for n, d in (('page.json', page), ('guard.json', mine)):
             if self.told.get(n) != d: disk.store(self.at(n), d); self.told[n] = d
 
@@ -210,7 +228,7 @@ class Guard:
             time.sleep(TICK)
         self.unhook()
         if os.path.exists(self.at('stopped')):
-            with self.busy: self.tunnel.close()
+            with self.busy: self.stop_links()
             self.kill_relay(); disk.drop(self.at('guard.json')); self.note('已停止')
 
 

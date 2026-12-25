@@ -19,7 +19,8 @@ def load(name, file):
     s = importlib.util.spec_from_file_location(name, os.path.join(HERE, file)); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 
 
-_p = load('game_parser', 'parser.py'); ANSI, IPV4, Parser = _p.ANSI, _p.IPV4, _p.Parser
+_p = sys.modules['parser'] = load('game_parser', 'parser.py'); ANSI, IPV4, Parser = _p.ANSI, _p.IPV4, _p.Parser
+from gate import Gate, accept, pack      # 里面也要用上一行装好的 parser；要在换成没权限的用户之前装完
 
 FRAME = struct.Struct('>IcI')
 PROMPT = re.compile(r'^(?:> ?)+')
@@ -32,9 +33,9 @@ dumps = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
 class Char:
     """一个角色：一份解析状态，和正在看它的网页。"""
 
-    def __init__(self, id):
-        self.id, self.p, self.raw, self.seen, self.live = id, Parser(World(None)), collections.deque(maxlen=300), time.time(), False
-        self.watch, self.seq = set(), 0
+    def __init__(self, id, gate):
+        self.world = World(None); self.id, self.p, self.raw, self.seen, self.live = id, Parser(self.world), collections.deque(maxlen=300), time.time(), False
+        self.watch, self.seq, self.pub, self.gate = set(), 0, None, gate      # pub：给观战网站的那一份，没开就没有
 
     @property
     def name(self): return self.p.s['hero']['name']
@@ -45,6 +46,7 @@ class Char:
         s = dict(self.p.snapshot()); s['hero'] = dict(s['hero'], id=self.id); s.update(linked=True, serverTime=time.time(), build=BUILD, kit=KIT); return s
 
     def push(self, t, d, raw=False):
+        if self.pub and not raw: self.gate.give(self, t, d)
         if self.watch:
             m = self.envelope(t, d)
             for w in list(self.watch): (not raw or w.raw) and w.put(m)
@@ -66,6 +68,8 @@ class Char:
         for k, v in d['s'].items(): self.p.s[k] = dict(self.p.s[k], **v) if isinstance(v, dict) and isinstance(self.p.s.get(k), dict) else v
         self.p.daily = {k: tuple(v) for k, v in d.get('daily', {}).items()}; self.p.outfits = d.get('outfits', {}); self.raw.extend(d.get('raw', ())); self.live, self.seen = d['live'], d['seen']; return self
 
+    def busy(self): return bool(self.watch or self.pub and self.pub.viewers)
+
     def brief(self):
         h, r = self.p.s['hero'], self.p.s['room'] or {}
         return {'id': self.id, 'name': h['name'], 'title': h['title'], 'state': 'online' if self.live else 'offline', 'mode': 'observe', 'detail': '', 'room': r.get('name'), 'linked': True}
@@ -76,11 +80,13 @@ class Conn:
 
     def __init__(self, sid, hub):
         self.sid, self.hub, self.char, self.old, self.events = sid, hub, None, None, []
+        self.rows, self.keep = [], []            # 名字认准之前：这次连接给观战网站的滚屏、借用的角色原来的滚屏
         self.dec, self.tail, self.head, self.skip, self.timer = codecs.getincrementaldecoder('gb18030')('replace'), '', '', False, None
 
     def login(self):
         if self.char: return
         self.char, self.old = self.hub.claim()
+        if self.char.pub: self.keep = list(self.char.pub.lines) + self.char.pub.pend
         self.char.online(True)
 
     def game(self, data):
@@ -90,17 +96,21 @@ class Conn:
         text = self.tail + self.dec.decode(data).replace('\r', '').replace('\0', ''); rows = text.split('\n'); self.tail = rows.pop()
         if self.skip and rows: rows.pop(0); self.skip = False       # 丢过一段以后，第一行多半是半截的
         for r in rows: self.line(r)
-        if len(self.tail) > 65536: self.line(self.tail); self.tail = ''
+        if len(self.tail) > 65536: self.line(self.tail, True); self.tail = ''
         if self.tail and not self.skip: self.timer = asyncio.get_event_loop().call_later(.08 if PROMPT.match(ANSI.sub('', self.tail)) else .6, self.part)
 
     def part(self):
         self.timer = None; t, self.tail = self.tail, ''; self.head = (self.head + t)[-4096:]; self.event({'t': 'line', 'ts': time.time(), 's': t[:4096], 'part': True})
 
-    def line(self, s):
+    def line(self, s, torn=False):
+        """torn：太长，硬切开的一行。"""
         whole, self.head = self.head + s, ''
         self.event({'t': 'line', 'ts': time.time(), 's': s[:4096]})
         r = {'s': plain(whole), 'by': 'game'}; c = self.char
         if r['s'].strip(): c.raw.append(r); c.push('raw', r, True)
+        if c.pub:
+            l = self.hub.gate.line(c, PROMPT.sub('', whole), torn)
+            if self.events is not None: self.rows = (self.rows + l)[-200:]
 
     def event(self, e):
         if self.events is not None:
@@ -110,7 +120,9 @@ class Conn:
         if now and now != was: self.hub.named(self, was, e)
         if now and NAME.search(e.get('s') or ''): self.events = self.old = None       # 亲眼看到名字才算认准；接回来的旧名字不算
 
-    def gap(self): self.dec.reset(); self.tail = self.head = ''; self.skip = True
+    def gap(self):
+        if self.char and self.char.pub: self.char.pub.veil.cut = True
+        self.dec.reset(); self.tail = self.head = ''; self.skip = True
 
     def close(self):
         if self.timer: self.timer.cancel()
@@ -118,7 +130,7 @@ class Conn:
 
 
 class Hub:
-    def __init__(self): self.conns, self.chars, self.owner, self.n = {}, collections.OrderedDict(), {}, 0
+    def __init__(self): self.conns, self.chars, self.owner, self.n, self.gate = {}, collections.OrderedDict(), {}, 0, Gate(self, STAT)
 
     def save(self):
         """整份交给下一个画面进程：只走内存里的管道，不落盘。"""
@@ -126,13 +138,13 @@ class Hub:
         return dumps({'n': self.n, 'chars': [c.save() for c in self.chars.values()], 'conns': [conn(k) for k in self.conns.values()]}).encode()
 
     def back(self, d):
-        for x in d.get('chars', ()): self.chars[x['id']] = Char(x['id']).back(x)
+        for x in d.get('chars', ()): self.chars[x['id']] = c = Char(x['id'], self.gate).back(x); self.gate.fit(c, cut=True)
         self.n = d.get('n', 0)
         for x in d.get('conns', ()):
             k = self.conns[x['sid']] = Conn(x['sid'], self); k.char = self.chars.get(x['char']); k.tail, k.head, k.skip, k.old, k.events = x['tail'], x['head'], x['skip'], x['old'], x['events']; k.dec.setstate((bytes.fromhex(x['dec'][0]), x['dec'][1]))
         self.own()
 
-    def new(self): self.n += 1; c = self.chars['c%d' % self.n] = Char('c%d' % self.n); return c
+    def new(self): self.n += 1; c = self.chars['c%d' % self.n] = Char('c%d' % self.n, self.gate); self.gate.fit(c); return c
 
     def claim(self):
         """刚登录还不知道是谁：只有一个断开的角色时，先当成它回来了（留底，名字不对再还原）；否则另开一个。"""
@@ -148,7 +160,7 @@ class Hub:
         if was is not None:                         # 认错了：旧角色还原，这次连接的内容搬走
             if same is None and conn.old is None: return     # 不是刚登录，那就是改了名字
             to = same or self.new()
-            if conn.old: self.restore(me, *conn.old)
+            if conn.old: self.restore(me, *conn.old); self.gate.fit(me, conn.keep)
         else:
             to = same; self.owner.pop(me.id, None); self.chars.pop(me.id, None)
         conn.char = to; self.own(); to.online(True)
@@ -157,6 +169,7 @@ class Hub:
             if e['t'] == 'line' and not e.get('part'):
                 s = plain(e['s'])
                 if s.strip(): to.raw.append({'s': s, 'by': 'game'})
+        self.gate.fit(to, (list(to.pub.lines) + conn.rows if to.pub else []), cut=True)
         if was is not None: me.online(False)
         for w in list(me.watch): w.bye(4001, to.id)
 
@@ -181,8 +194,8 @@ class Hub:
                 try: out = c.p.tick()
                 except Exception: STAT['errors'] += 1; continue
                 for t, d in out: c.push(t, d)
-            elif not c.watch and now - c.seen > 600 and not c.name: self.chars.pop(c.id, None)
-        for c in [c for c in self.chars.values() if not c.live and not c.watch][:max(0, len(self.chars) - KEEP_CHARS)]: self.chars.pop(c.id, None)
+            elif not c.busy() and now - c.seen > 600 and not c.name: self.chars.pop(c.id, None)
+        for c in [c for c in self.chars.values() if not c.live and not c.busy()][:max(0, len(self.chars) - KEEP_CHARS)]: self.chars.pop(c.id, None)
 
     def current(self): return max(self.chars.values(), key=lambda c: (c.live, c.seen)).id if self.chars else None
 
@@ -199,9 +212,7 @@ class Socket:
 
     def bye(self, code, why=''): self.end = struct.pack('>H', code) + why.encode(); self.wake.set()
 
-    @staticmethod
-    def pack(op, d):
-        n = len(d); return bytes((0x80 | op,)) + (bytes((n,)) if n < 126 else b'\x7e' + struct.pack('>H', n) if n < 65536 else b'\x7f' + struct.pack('>Q', n)) + d
+    pack = staticmethod(pack)
 
     async def drain(self): await asyncio.wait_for(self.w.drain(), 30)
 
@@ -264,7 +275,7 @@ class Web:
     def page(self, d):
         """看护给的几句话。访问码换了，正开着的旧网页一律断开。"""
         global KIT
-        code, kit = d.get('code'), {k: d.get(k) for k in ('version', 'say')}
+        code, kit = d.get('code'), {k: d.get(k) for k in ('version', 'say')}; self.hub.gate.set(d.get('public'))
         if code != self.code:
             self.code, self.key = code, code and hmac.new(code.encode(), b'pmxkx-view', hashlib.sha256).hexdigest(); self.fails.clear()
             for c in self.hub.chars.values(): [w.bye(4003) for w in list(c.watch)]
@@ -338,7 +349,7 @@ class Web:
     async def stream(self, r, w, h, query, origin, err):
         key = h.get('sec-websocket-key'); m = re.search(r'(?:^|&)c=(\w+)', query); c = self.hub.chars.get(m.group(1)) if m else None
         if not key or h.get('upgrade', '').lower() != 'websocket' or origin is None: return await err('400 Bad Request', '这个地址只给画面用')
-        w.write(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % base64.b64encode(hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()).encode())
+        w.write(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % accept(key)).encode())
         if not c: w.write(Socket.pack(8, struct.pack('>H', 4001) + (self.hub.current() or '').encode())); await w.drain(); return False    # 小程序重启过，编号变了
         await Socket(r, w, c).run(); return False
 
@@ -362,7 +373,7 @@ async def main():
     async def frame(): sid, kind, n = FRAME.unpack(await pipe.readexactly(FRAME.size)); return sid, kind, await pipe.readexactly(n) if n else b''
     web.page(json.loads((await frame())[2].decode()))              # 头两帧一定是：几句话、上一个画面进程记着的内容
     try: hub.back(json.loads((await frame())[2].decode()))
-    except (ValueError, KeyError, TypeError, AttributeError): STAT['errors'] += 1; hub.__init__()
+    except (ValueError, KeyError, TypeError, AttributeError): STAT['errors'] += 1; was = hub.gate.conf; hub.__init__(); hub.gate.set(was)
     BUILD = hashlib.md5(''.join(sorted(k + v[2] for k, v in web.files.items())).encode()).hexdigest()[:12]
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM, 0, conf['fd']); s.setblocking(False); await asyncio.start_server(web.client, sock=s, limit=16384)
 
@@ -370,7 +381,7 @@ async def main():
         n = 0
         while True:
             if n % 4 == 0: os.write(1, b'.')      # 告诉主进程自己还活着
-            n += 1; hub.tick(); await asyncio.sleep(.5)
+            n += 1; hub.tick(); await hub.gate.tick(); await asyncio.sleep(.5)
     asyncio.ensure_future(beat()); rest = time.monotonic()
     while True:
         try: sid, kind, data = await frame()

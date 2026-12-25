@@ -1,6 +1,7 @@
 // 场景上的常驻信息。每一项只在值变了时才改页面。
 import { $, el, num } from './dom.js';
 import { mini, ready } from './map.js';
+import { partyTag } from './party.js';
 import { FRIEND } from './kit.js';
 const last = {}, same = (k, v) => { const s = JSON.stringify(v ?? null); if (last[k] === s) return true; last[k] = s; return false; };
 export const forget = () => { for (const k in last) delete last[k]; };
@@ -56,7 +57,7 @@ export function feed(log) {
 }
 export function render(s, x) {
   const h = s.hero || {}; if (!same('hero', [h.name, h.title, h.sect, h.level])) { $('#who b').textContent = h.name || (FRIEND ? '无名侠客' : '还没认出名字'); $('#who span').textContent = [h.level && `${h.level} 级`, h.sect, h.title].filter(Boolean).join('　'); }
-  vitals(s.vitals); task(s); foe(s.combat); when(s, x.minutes); feed(s.log);
+  vitals(s.vitals); task(s); partyTag(s); foe(s.combat); when(s, x.minutes); feed(s.log);
   const r = s.room || {}; if (!same('room', [r.id, r.name, r.areaName])) { $('#where b').textContent = r.name || (FRIEND ? '输入 look 后显示' : '位置未知'); $('#where span').textContent = r.areaName || ''; }
   if (!FRIEND && !same('mini', [r.id, ready(), x.size])) mini($('#mini canvas'), r.id, x.trail);
 }

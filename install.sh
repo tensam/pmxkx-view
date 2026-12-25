@@ -8,8 +8,8 @@
 # 这个脚本只负责下载、核对、解开，其余在包里的 app/setup.py。
 # 全部写在函数里，最后一行才执行：脚本只下载到一半时什么都不会做。
 
-VERSION='202612241712-94036f98'
-SHA256='f93b1966faff2cf7dc8c9ed35262b40c55175f65abccd67f6b863fb2c0baed1d'
+VERSION='202612250411-7a1006a7'
+SHA256='040802248b81d54c67650c098e83f4975e922aa675399b6b9a59f412a2462ee0'
 
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -78,6 +78,7 @@ main() {
   # 从下载好的整个文件夹里运行：旁边就有包，不用联网
   here=$(cd "$(dirname "${BASH_SOURCE[0]:-/-/}")" 2>/dev/null && pwd)
   [ -n "$file" ] || { [ -n "$here" ] && [ -f "${BASH_SOURCE[0]:-}" ] && [ -f "$here/dist/pmxkx-view-$VERSION.tar.gz" ] && file=$here/dist/pmxkx-view-$VERSION.tar.gz; }
+  [ -n "$file" ] || { [ -n "$here" ] && [ -f "${BASH_SOURCE[0]:-}" ] && [ -f "$here/pmxkx-view-$VERSION.tar.gz" ] && file=$here/pmxkx-view-$VERSION.tar.gz; }
   if [ -n "$file" ]; then cp -- "$file" "$TMP/p.tar.gz" || die "读不了 $file"; right "$TMP/p.tar.gz" || die '没有安装：这个文件和校验值对不上，可能没下载完，或者版本不同。'
   else download; fi
   "$PY" -I -c 'import sys,tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2])' "$TMP/p.tar.gz" "$TMP" 2>/dev/null && [ -f "$TMP/pmxkx-view/app/setup.py" ] || die '没有安装：包解不开，可能磁盘满了。'

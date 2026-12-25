@@ -5,7 +5,7 @@
 **第一步，在你自己的电脑上：** 像平时那样登录到挂游戏的那台服务器，粘贴这一行，回车：
 
 ```
-(curl -fsSL -m 20 https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh || curl -fsSL https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main/install.sh) | bash
+{ s=$(curl -fsSL -m 20 https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh) || s=$(curl -fsSL -m 60 https://cdn.jsdelivr.net/gh/tensam/pmxkx-view@main/install.sh) || s='echo 安装程序下载不了，什么都没有改动。过几分钟再粘贴一次。还不行，就请发给你这一行的人把 install.sh 和安装包发来，放进同一个文件夹，在那里把这一行最后的 bash 换成 bash install.sh 再运行。'; printf '%s\n' "$s"; } | bash
 ```
 
 它会用一句话说明要做什么，输入 `y` 回车。等一两分钟，屏幕上会出现一个网址。
@@ -26,6 +26,8 @@
 
 已经连着的角色还走着原来的路，重新登录一次才会经过这个小程序。安装时不会替你断线。
 
+一台服务器只装一次。几个角色都挂在同一台上，也只粘贴这一行，每个角色各重新登录一次就行。
+
 客户端放在 tmux 或 screen 里的，在你自己的电脑上登录服务器后，先回到那个窗口（`tmux attach` 或 `screen -r`），让角色退出再登录，然后照常离开窗口就行。以后你断开服务器、关掉电脑，都不影响角色在线，也不影响看画面。
 
 ## 日常用的命令
@@ -38,12 +40,23 @@
 | `pmxkx-view new` | 换一个网址，旧的马上作废。网址不小心给了别人时用 |
 | `pmxkx-view auto off` | 关掉自动升级，`auto on` 再打开 |
 | `pmxkx-view upgrade` | 现在就升级 |
+| `pmxkx-view leave` | 不再把画面公开给大家看。用开通码装的才用得上 |
 | `pmxkx-view stop` | 停止，`start` 再打开。用 root 装的，停着时游戏照常玩；普通用户装的，停着时游戏登录不上，不想用了请直接卸载 |
 | `pmxkx-view uninstall` | 卸载，恢复原样 |
 
 停止、卸载时如果有角色在线，都会先问你，因为会断线一次。
 
 提示找不到 `pmxkx-view` 的话，重新登录一次服务器，或者写全路径 `~/.local/bin/pmxkx-view`。
+
+## 有开通码的
+
+给你这个程序的人私聊发来的那一行里，如果带着 `PMXKX_PASS=`，就是开通码。整行粘贴，照样按一次 `y`，屏幕上会出现一个固定的网址，以后不会变。已经装过的也是粘贴这一行，角色不会掉线。
+
+**这个网址不用访问码，谁都能打开看。** 这台服务器上的角色都会在里面，看得到角色名、画面和公开的游戏文字。密码、登录过程、私聊、帮派和队伍频道、钱，在你的服务器上就先去掉了，不会传出来。别人只能看，不能操作你的角色。
+
+不想公开了，在服务器上输入 `pmxkx-view leave`，会换回只有拿到网址的人才能看的办法。固定网址坏得久了，会先自动开一个临时网址，在服务器上输入 `pmxkx-view` 就能看到，好了再自动换回去。
+
+开通码只给你一个人用，别转给别人，也别发到群里。
 
 ## 网址打不开怎么办
 
@@ -77,7 +90,9 @@
 
 1. 在能打开 GitHub 的电脑上，下载这个库里的 `install.sh` 和 `dist/` 里最新的包。
 2. 传到服务器上，放在同一个文件夹。
-3. 在服务器上进到那个文件夹，运行 `bash install.sh --file 包的文件名`。
+3. 在服务器上进到那个文件夹，运行 `bash install.sh`。有开通码的，把收到的那一行最后的 `bash` 换成 `bash install.sh` 再运行。
+
+装好了，但提示看画面用的程序下载不了：屏幕上会给出它的官方下载地址。用别的电脑下载好，传到服务器上，运行 `pmxkx-view link 文件名`。会核对校验值，对不上不会用。不管它的话，每小时也会自动再试一次。
 
 服务器上没有 curl 就用 wget：
 
@@ -109,7 +124,7 @@ wget -qO- https://raw.githubusercontent.com/tensam/pmxkx-view/main/install.sh | 
 
 root 装的那条规则对这台服务器上所有用户都有效。卸载会撤掉规则、还原脚本、删干净文件；脚本你后来又改过的话，只还原没变的那几行，并告诉你是哪个文件。
 
-自动网址用的是 Cloudflare 的临时网址，不登录任何账号，也不碰服务器上已有的 cloudflared。程序从 Cloudflare 官方下载，核对校验值以后才运行。它只通到看画面的网页，通不到游戏那边。
+自动网址用的是 Cloudflare 的临时网址（有开通码的是固定网址，用开通码里带的凭据，存在只有你能读的文件里），不登录任何账号，也不碰服务器上已有的 cloudflared。程序从 Cloudflare 官方下载，核对校验值以后才运行。它只通到看画面的网页，通不到游戏那边。
 
 ## 自动升级
 
