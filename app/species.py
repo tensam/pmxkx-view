@@ -72,6 +72,8 @@ def _named(name):
 def species(name, ident='', title='', npc=True, known=False):
     """known：地图的人物表里有这个名字。返回种类；'' 是人，'unknown' 是认不出"""
     name, ident, title = (name or '', (ident or '').lower(), title or '')
+    if name.startswith('兵马俑'):
+        return ''
     if name in PEOPLE or re.search('[^\\u4e00-\\u9fff]', name):
         return ''
     if SECTED.search(re.sub('^\\S*[死伤杀]\\S*', '', title)):

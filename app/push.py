@@ -8,6 +8,8 @@ import asyncio, base64, copy, hashlib, json, os, random, re, socket, ssl, struct
 from clean import Cleaner
 from role import Role, Viewer
 
+VER = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # 装好后放在 v/版本号/app 里
+AGENT = 'pmxkx-view' + ('/' + VER if re.match(r'\d{12}-[0-9a-f]{8}\Z', VER) else '')
 GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 ROLES, SMALL, BEAT, QUIET, GAP = 10, 200000, 25, 80, .4      # 最多送几个角色；一条最长多少字；多久报一次平安、多久没回音算断了、两条之间至少隔多久
 LONG, DAY = 4096, 21600                                       # 收到的一条最长多少；最久隔多久再试
@@ -201,7 +203,7 @@ class Push:
 
     async def greet(self, r, w, conf):
         key = base64.b64encode(os.urandom(16)).decode()
-        w.write(('GET /friends/push HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\nAuthorization: Bearer %s\r\nX-Machine: %s\r\nUser-Agent: pmxkx-view\r\n\r\n' % (conf['site'], key, conf['code'], conf['own'])).encode())
+        w.write(('GET /friends/push HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\nAuthorization: Bearer %s\r\nX-Machine: %s\r\nUser-Agent: %s\r\n\r\n' % (conf['site'], key, conf['code'], conf['own'], AGENT)).encode())
         rows = (await asyncio.wait_for(r.readuntil(b'\r\n\r\n'), 30)).decode('latin-1').split('\r\n'); status = int(rows[0].split(' ')[1]); h = {k.strip().lower(): v.strip() for k, v in (x.split(':', 1) for x in rows[1:] if ':' in x)}
         if status == 101:
             if h.get('sec-websocket-accept') != accept(key): raise ValueError

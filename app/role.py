@@ -1,7 +1,7 @@
 import asyncio, collections, json, time
 from veil import Veil, track
 QUEUE, RECENT, BATCH, EVERY, BEHIND = (200, 200, 60, 0.5, 600)
-KEYS = ('conn', 'linked', 'hero', 'vitals', 'room', 'people', 'equip', 'time', 'sky', 'mission', 'posture', 'combat', 'effects', 'sheet', 'today', 'party')
+KEYS = ('conn', 'linked', 'hero', 'vitals', 'room', 'people', 'equip', 'cards', 'time', 'sky', 'mission', 'posture', 'combat', 'effects', 'sheet', 'today', 'party', 'maze')
 
 class Viewer:
 
@@ -82,6 +82,6 @@ class Role:
             self.raw = {k: d.get(k) for k in KEYS}
             self.raw['people'] = list(d.get('people') or [])
             self.cast(self.snapshot())
-        elif self.raw and isinstance(d, dict):
+        elif self.raw and (isinstance(d, dict) or (t == 'cards' and isinstance(d, list))):
             for k, x in self.c.event(self.raw, t, d, time.time()):
                 self.cast(self.pack(k, x))

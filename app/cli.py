@@ -68,6 +68,15 @@ def keep():
         launch(False); time.sleep(.5)
 
 
+def trouble():
+    """画面起不来时自己查一下为什么，写进运行记录。→ 给人看的一行，查不出就是空的。"""
+    try: r = subprocess.run([sys.executable, '-I', '-B', os.path.join(DIR, 'now/app/viewer.py'), '--check'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30, cwd='/')
+    except (OSError, subprocess.SubprocessError) as e: t = type(e).__name__
+    else: l = r.stderr.decode('utf-8', 'replace').splitlines(); t = r.returncode and ([x for x in l if re.match(r'[\w.]*(Error|Exception|Exit)\b', x)] or l or ['代码 %d' % r.returncode])[-1][:200]
+    if not t: return ''
+    t = 'Python %d.%d：%s' % (sys.version_info[0], sys.version_info[1], t); disk.note(DIR, '画面起不来的原因：' + t); return '原因：%s\n' % t
+
+
 def ready(secs=20):
     """等画面和转发都起来。"""
     from tunnel import born
@@ -135,7 +144,7 @@ def site(conf, g):
     return conf['share'] == 'link' and g and g.get('joined') == 'on' and (joined() or {}).get('site') or None
 
 
-WHY = {'code': '加入码不对，或者已经换过了。向给你这一行的人要现在的那一行，再粘贴一次。', 'blocked': '这台服务器在大家共用的网页上被停掉了，问一下给你这一行的人。', 'paused': '大家共用的网页本月的用量到了，下月会自动恢复。',
+WHY = {'code': '加入码不对，或者已经换过了。打开大家共用的网页，点“接入我的角色”，把现在那一行再粘贴一次。', 'blocked': '这台服务器在大家共用的网页上被停掉了，画面不再往外送，游戏不受影响。', 'paused': '大家共用的网页本月的用量到了，下月会自动恢复。',
        'full': '大家共用的网页连着的服务器太多了，过一阵会自动再试。', 'cert': '连不上大家共用的网页：这台服务器的时间不对，或者系统太旧。先把系统时间调准。'}
 def why(g): return WHY.get((g or {}).get('joined'), '大家共用的网页暂时连不上，正在自动重试。')
 
@@ -157,14 +166,32 @@ def ago(t):
     d = time.time() - t; return '刚刚' if d < 90 else '%d 分钟前' % (d // 60) if d < 5400 else '%d 小时前' % (d // 3600) if d < 172800 else '%d 天前' % (d // 86400)
 
 
+# 还要朋友自己做的那一步。用管理员装的，重新登录就行，网页“接入我的角色”第二步写的也是这一句，要改一起改；改脚本的，客户端还记着原来的地址
+LAST = {'route': '让角色退出游戏，再登录一次。', 'script': '让角色退出游戏，把 TinTin++ 也关掉，再像平时那样打开、登录。\n只重新登录不够，它还记着原来的地址。'}
+
+
+def last(conf, l):
+    """l 是还直接连着游戏的客户端，见 find.direct。"""
+    t = LAST['route' if conf['how'] == 'route' else 'script']
+    if not l: return '现在登录就行。' if conf['how'] == 'route' else '现在登录就行。TinTin++ 要是早就开着：' + t
+    return t + '\n还没经过小程序的角色：\n' + '\n'.join('  · %s，%d 个角色' % x for x in l) + '\n什么时候做都行，程序不会替你断线。'
+
+
+def none(conf):
+    """一个角色都没有时怎么说。"""
+    import find
+    return '小程序正常，但还没有角色经过它，所以没有画面。\n' + last(conf, find.direct())
+
+
 def show(_=None):
+    import find
     conf = get('conf')
     if not conf: die('还没有装好，请把安装那一行再粘贴一次。')
     if ssh().get('seen') and ssh() != conf.get('ssh'): conf['ssh'] = ssh(); put('conf', conf)
     if os.path.exists(at('stopped')): print('现在是停着的。要打开就输入：\n\n  pmxkx-view start'); sys.exit(3)
     if not guarding() or not disk.held(at('relay.lock')): launch(); ready()
     s = ready(15); g, u = get('guard') or {}, get('update') or {}; url, first = address(conf, g)
-    if not s: die('没能正常打开，正在自动重试。过一分钟再输入一次 pmxkx-view 。\n还不行的话，把这个文件发给给你这个程序的人：%s' % at('log.txt'))
+    if not s: die('没能正常打开，正在自动重试。过一分钟再输入一次 pmxkx-view 。\n' + trouble() + '还不行就把安装那一行再粘贴一次。运行记录在 %s' % at('log.txt'))
     if url and conf['share'] == 'local': print(first + '\n  ' + url + '\n')
     elif url: print('看画面的网址：\n\n  ' + url + '\n' + first)
     else: print('网址还在准备，过一分钟再输入一次 pmxkx-view 。\n一直没有的话，输入 pmxkx-view open ，按提示换个办法。\n')
@@ -172,7 +199,9 @@ def show(_=None):
     ok = not url or conf['share'] != 'link' or up(conf, g)
     if conf['how'] == 'route' and not g.get('on') and not live(s): print('还没接上你的游戏，正在自动重试。这期间游戏照常能玩。')
     elif s.get('error') and not live(s): print(s['error'] + '。先看看游戏服务器是不是在维护。')
-    else: print(('正常，%d 个角色在线。' % inside if inside else '正常。还没有角色连上来：在游戏里重新登录一次，画面就会动起来。') if ok else '网址暂时不通，正在自动恢复。游戏不受影响。')
+    else: print(('正常，%d 个角色在线。' % inside if inside else '正常，有角色正在登录。' if live(s) else none(conf)) if ok else '网址暂时不通，正在自动恢复。游戏不受影响。')
+    rest = find.direct() if live(s) else []
+    if rest: print('还有角色没经过小程序，看不到。' + last(conf, rest))
     if site(conf, g): print(OPEN + '\n不想公开了：pmxkx-view leave')
     else:
         if conf['share'] == 'link' and joined(): print(why(g) + ('这期间先用上面这个网址。' if url else ''))

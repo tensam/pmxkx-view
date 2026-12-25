@@ -45,7 +45,7 @@ const NAME = [
   [/桃花|桃林|樱/, 'out', ['peach peach2']], [/竹篓/, 'out', ['ropebridge']], [/戏台/, 'out', ['teahouse', 'market', 'lampstreet']], [/[鼓钟]楼.层/, 'out', ['pagoda']], [/沙滩/, 'out', ['sea'], /desert/], [/沙潭/, 'out', ['lake']], [/竹/, 'out', ['bamboo', '', 'bamboonight']], [/剑冢/, 'all', ['swordtomb']], [/坟|墓|陵/, 'out', ['stele', '', 'gravenight']], [/荷|藕|莲花?[池塘]/, 'out', ['lotus'], /snow/], [/枫|红叶/, 'out', ['maple']], [/擂台/, 'out', ['arena']], [/演武|练武|武道场|校场|校武/, 'out', ['training']],
   [/榕|古树|神木|银杏|大树/, 'out', ['ancient']], [/天梯|南天门|升仙|凌霄/, 'out', ['steps steps2'], /imperial/], [/皇宫.*门|紫禁|午门|天安门/, 'out', ['citygate']], [/[寺观宫庵院教].*门|山门|牌坊/, 'out', ['sectgate'], /snow|desert|imperial/],
   [/衙门|府衙|县衙|大门口?$/, 'out', ['yamen'], /snow|desert/], [/茶/, 'out', ['teahouse']], [/石窟|千佛|佛像/, 'out', ['grotto']], [/瀑/, 'out', ['waterfall']], [/药[圃田园]|菜[园地]/, 'out', ['herbs']], [/蒙古|草原|帐篷|毡帐|牧场/, 'out', ['grassland']], [/军营|营寨|山寨|寨门|营门/, 'out', ['stockade']],
-  [/圣火|光明顶|明教|日月|黑木崖|魔/, 'in', ['cult cult2']], [/宝库|宝藏|密室|金库|银库/, 'in', ['treasury']], [/石室|墓道|甬道|地宫/, 'in', ['tomb']], [/井|潭|龙|水帘|海/, 'in', ['dragoncave'], /imperial|sea/], [/水晶|迷洞/, 'all', ['crystal cave2']], [/金銮|太和|乾清|皇宫|王府/, 'in', ['palace']], [/破庙|荒|废/, 'in', ['oldhouse']], [/酒楼|客店|客栈|酒店|饭/, 'in', ['inn']], [/冰/, 'all', ['ice']], [/青楼|花街|丽春|妓/, 'out', ['flowerstreet']],
+  [/圣火|光明顶|明教|日月|黑木崖|魔/, 'in', ['cult cult2']], [/宝库|宝藏|密室|金库|银库/, 'in', ['treasury']], [/石室|墓道|甬道|地宫/, 'in', ['tomb']], [/井|潭|龙|水帘|海/, 'in', ['dragoncave'], /imperial|sea/], [/熔岩/, 'in', ['cave2']], [/湖底迷宫|^湖心$/, 'in', ['crystal dragoncave']], [/水晶|迷洞/, 'all', ['crystal cave2']], [/金銮|太和|乾清|皇宫|王府/, 'in', ['palace']], [/破庙|荒|废/, 'in', ['oldhouse']], [/酒楼|客店|客栈|酒店|饭/, 'in', ['inn']], [/冰/, 'all', ['ice']], [/青楼|花街|丽春|妓/, 'out', ['flowerstreet']],
 ];
 // 飘在空中的小东西
 const AIR = { peach: 'petal', peach2: 'petal', flowerstreet: 'petal', corridor2: 'petal', maple: 'maple', pagoda: 'gold', ancient: 'gold', forest: 'leaf', bamboo: 'leaf', herbs: 'leaf', cult: 'ember', cult2: 'ember', stockade: 'ember', tomb: 'wisp', gravenight: 'wisp', bamboonight: 'fly', darkforest: 'wisp', cave: 'wisp', crystal: 'wisp', dragoncave: 'wisp', desert: 'sand', loulan: 'sand', reeds: 'gold', lampstreet: 'fly', inn: 'dust', palace: 'dust', oldhouse: 'dust', '@': 'dust' };
@@ -111,7 +111,7 @@ export function backdrop(sc, phase, weather) {
   r.shade = [a.map(v => Math.round(v * .35)), Math.min(.34, Math.max(0, (135 - l) / 135 * .42))]; r.dark = l < 90; r.air = AIR[b.name === '@' ? { plum: 'peach', cave: 'cave', forest: 'forest', bamboo: phase === 'night' ? 'bamboonight' : 'bamboo', desert: 'desert' }[sc.room.type] : b.name] || null; done.set(k, r); if (done.size > 6) done.delete(done.keys().next().value); return r;
 }
 export function buildScene(room) {
-  const exits = {}; (room.exits || []).forEach((e, i) => { const sp = spot(e.dir, i); exits[e.dir] = { ...e, sp, side: sp.side, label: [/^[a-z ]*$/i.test(e.dirName || '') ? WAY[e.dir] || '' : e.dirName, short(e.name) || (FRIEND ? '' : '不明去处')].filter(Boolean).join(' ') }; });
+  const exits = {}; (room.exits || []).forEach((e, i) => { const sp = spot(e.dir, i); exits[e.dir] = { ...e, sp, side: sp.side, label: [/^[a-z ]*$/i.test(e.dirName || '') ? WAY[e.dir] || '' : e.dirName, short(e.name)].filter(Boolean).join(' ') }; });
   return { id: room.id, room, exits, inside: isInside(room), text: `${room.name || ''}${room.desc || ''}`, key: `${room.id}${room.name}${Object.keys(exits)}` };
 }
 // 出口摆在看得见的范围里。home 是人站的地方，vw 是看得见多宽

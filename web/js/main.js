@@ -11,7 +11,7 @@ const stage = new Stage($('#stage'), calm); app.stage = stage;
 app.pos = () => ({ here: app.s && app.s.room && app.s.room.id, trail: app.trail });
 
 // ---- 模型合并：每种事件改快照里的哪一块 ----
-const WHOLE = { conn: 'conn', hero: 'hero', vitals: 'vitals', room: 'room', equip: 'equip', time: 'time', sky: 'sky', mission: 'mission', realm: 'realm', support: 'support', track: 'track', sheet: 'sheet', today: 'today', kit: 'kit', party: 'party' };
+const WHOLE = { conn: 'conn', hero: 'hero', vitals: 'vitals', room: 'room', equip: 'equip', cards: 'cards', time: 'time', sky: 'sky', mission: 'mission', realm: 'realm', support: 'support', track: 'track', sheet: 'sheet', today: 'today', maze: 'maze', kit: 'kit', party: 'party' };
 export function merge(s, type, d) {
   if (WHOLE[type]) s[WHOLE[type]] = d;
   else if (type === 'people') { s.people = d.people; s.items = d.items; }

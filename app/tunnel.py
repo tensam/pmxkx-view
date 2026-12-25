@@ -11,6 +11,7 @@ VER = '2026.12.2'
 SUMS = {'amd64': 'a260a36f2ca67f64f71c8cdfda0e1c7a5c8bc32c6da0bb186f4a3e4481a11ac9', 'arm64': '4965447dd47f3a30d3a98cc6b2f17e3bdacf2576d7a987a934b38986397caa33'}
 FROM = ('https://pkg.cloudflare.com/cloudflared/pool/main/c/cloudflared/cloudflared_%s_%s.deb' % (VER, '%s'), 'https://github.com/cloudflare/cloudflared/releases/download/%s/cloudflared-linux-%s.deb' % (VER, '%s'))
 ARCH = {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}
+NAME = r'(?:[a-z0-9-]+\.){1,3}trycloudflare\.com'                # 多半是 x.trycloudflare.com，有时中间多一段：x.z1.trycloudflare.com
 EMPTY = {'PATH': '/usr/bin:/bin', 'HOME': '/nonexistent', 'NO_AUTOUPDATE': 'true'}
 
 
@@ -91,15 +92,46 @@ def fetch(dir, sources=None, tick=None):
     return why
 
 
+def label(d, i):
+    """DNS 回答里从 i 开始的一个名字，会跳到前面重复用的那段。"""
+    out = []
+    for _ in range(40):
+        n = d[i]
+        if n >= 192: i = (n & 63) << 8 | d[i + 1]
+        elif n: out.append(d[i + 1:i + 1 + n].decode('ascii')); i += 1 + n
+        else: break
+    return '.'.join(out).lower()
+
+
+def sent_to(d):
+    """上一级不管这个名字时，会说该去问谁。→ 那几台服务器的名字，只认 Cloudflare 的。"""
+    skip = lambda i: next(k + (2 if d[k] >= 192 else 1) for k in steps(i))
+    def steps(i):
+        while 0 < d[i] < 192: i += 1 + d[i]
+        yield i
+    try:
+        i, out = skip(12) + 4, []
+        for _ in range(int.from_bytes(d[6:8], 'big') + int.from_bytes(d[8:10], 'big')):
+            i = skip(i); kind, n = d[i:i + 2], int.from_bytes(d[i + 8:i + 10], 'big'); i += 10
+            if kind == b'\0\2': out.append(label(d, i))
+            i += n
+        return [x for x in out if re.match(r'[a-z0-9-]+\.ns\.cloudflare\.com\Z', x)][:2]
+    except (IndexError, ValueError): return []
+
+
 def named(host):
     """新网址的名字要几十秒才生效，太早去查，沿路都会记住“没有这个名字”，之后一分钟都打不开。
-    所以不走平常的查法，直接问管这个域名的服务器。→ True 有了；False 还没有；None 问不到。"""
+    所以不走平常的查法，直接问管这个域名的服务器。中间多一段的（x.z1.trycloudflare.com）归另一组管，照它说的再去问。→ True 有了；False 还没有；None 问不到。"""
     q = os.urandom(2) + b'\0\0\0\1\0\0\0\0\0\0' + b''.join(bytes([len(x)]) + x.encode() for x in host.split('.')) + b'\0\0\1\0\1'
-    for n in ('kevin.ns.cloudflare.com', 'marjory.ns.cloudflare.com'):
+    ask, more = ['kevin.ns.cloudflare.com', 'marjory.ns.cloudflare.com'], True
+    while ask:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            s.settimeout(3); s.connect((n, 53)); s.send(q); d = s.recv(2000)
-            if d[:2] == q[:2] and len(d) > 12 and d[2] & 4 and d[3] & 15 in (0, 3): return d[3] & 15 == 0 and d[6:8] != b'\0\0'
+            s.settimeout(3); s.connect((ask.pop(0), 53)); s.send(q); d = s.recv(2000)
+            if d[:2] == q[:2] and len(d) > 12 and d[3] & 15 in (0, 3):
+                if d[2] & 4: return d[3] & 15 == 0 and d[6:8] != b'\0\0'
+                to = more and sent_to(d)
+                if to: ask, more = to, False
         except OSError: pass
         finally: s.close()
     return None
@@ -141,7 +173,7 @@ class Tunnel:
             with open(self.out, 'rb') as f: f.seek(max(0, os.path.getsize(self.out) - 20000)); t = f.read().decode('utf-8', 'replace')
         except OSError: return ''
         t = [x for x in t.splitlines() if re.search(r' (ERR|FTL) |failed|error', x) and 'was empty' not in x]
-        return '：' + re.sub(r'^\S+Z ', '', re.sub(r'[a-z0-9-]+\.trycloudflare\.com', '（网址）', t[-1]))[:200] if t else ''
+        return '：' + re.sub(r'^\S+Z ', '', re.sub(NAME, '（网址）', t[-1]))[:200] if t else ''
 
     def alive(self): reap(self.d.get('pid')); return bool(self.d.get('pid')) and born(self.d['pid']) == self.d.get('born')
 
@@ -184,7 +216,7 @@ class Tunnel:
         if not self.host and now - self.started < 200:
             try: h = self.ask('/quicktunnel').get('hostname') or ''
             except (OSError, ValueError): h = ''
-            if ready and re.match(r'[a-z0-9-]+\.trycloudflare\.com\Z', h):
+            if ready and re.match(NAME + r'\Z', h):
                 known = named(h)
                 if known or known is None and now - self.started > 75: self.host = self.d['host'] = h; disk.store(self.at, self.d); self.tested = now + 5
         if ready and self.host:

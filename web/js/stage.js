@@ -69,12 +69,13 @@ export class Stage {
       case 'effect': this.affect(d.other ? this.another(d.other) : who(d.on), d); break;
       case 'combat.start': if (this.pend) this.swap(true); this.fight(d.enemy || d); break;   // 换了地方就动手：先把新地方摆好
       case 'combat.move': { const by = d.by || 'me', foe = d.other ? this.another(d.actor || '对手') : this.foe, many = this.crowd() && foe, T = this.by[by] = many ? this.track(by === 'me' ? this.hero : foe) : this.main, m = { ...d, by, kind: d.kind || 'melee', other: d.other ? d.actor || '对手' : null, foe, at: t, hits: [] }; T.queue.push(m); if (many && m.ult) this.shout(m, by === 'me' ? this.hero : foe); break; }
-      case 'side.move': { if (this.pend) this.swap(true); const a = this.someone(d.actor, d.team, true), v = d.target ? this.someone(d.target, d.team === 'ally' ? 'foe' : 'ally') : null; if (!a) break; this.stir(); const m = { ...d, by: d.team === 'ally' ? 'me' : 'enemy', side: true, kind: d.kind || 'melee', a, foe: v || a, at: t, hits: [] }; this.track(a).queue.push(m); if (m.ult) this.shout(m, a); break; }
-      case 'side.result': this.sideHit(d, { res: d.result }); break;
+      case 'side.move': { if (this.pend) this.swap(true); const a = this.someone(d.actor, d.team, true), v = d.target ? this.someone(d.target, d.team === 'ally' ? 'foe' : 'ally') : null; if (!a) break; this.stir(); if (d.ult) this.sideFrom = Math.min(this.sideFrom, t - 1);   // 队友放绝招，不用再等等看，马上按组队站
+        const m = { ...d, by: d.team === 'ally' ? 'me' : 'enemy', side: true, kind: d.kind || 'melee', a, foe: v || a, at: t, hits: [] }; this.track(a).queue.push(m); if (m.ult) this.shout(m, a); break; }
+      case 'side.result': this.sideHit(d, { res: d.result, name: d.result === 'parry' && d.name }); break;
       case 'side.damage': this.sideHit(d, { dmg: d }); break;
       case 'side.effect': this.affect(this.someone(d.on, d.team), { ...d, phase: 'on' }); break;
       case 'side.inner': this.inner(this.find({ name: d.on }), d.phase, d.name); break;
-      case 'combat.result': this.strike(d.on, { res: d.result }); break;
+      case 'combat.result': this.strike(d.on, { res: d.result, name: d.result === 'parry' && d.name }); break;
       case 'combat.damage': this.strike(d.on, { dmg: d }); break;
       case 'combat.heal': this.inner(who(d.on), 'heal'); break;
       case 'combat.art_end': { const a = who(d.by === 'me' ? 'enemy' : 'me'); if (a) a.markId = (a.markId || 0) + 1; this.dual[d.by] = false; break; }
@@ -93,7 +94,7 @@ export class Stage {
   // 别人打别人的结果：记到出手那个人自己的那一下上
   sideHit(d, x) {
     let T = null, b = null; for (const [a, q] of this.tracks) for (const m of [q.beat, ...q.queue.q]) if (m && m.side && a.name === d.by && !m.over && (!b || m.at >= b.at)) { b = m; T = q; }
-    this.sideAt = this.t; if (!b) return; if (d.on && (b.foe || {}).name !== d.on && !b.hits.length) { const v = this.someone(d.on, d.team); if (v) { b.foe = v; if (T.beat === b) b.d = v; } }   // 出招时没写打谁，看见结果才知道
+    this.sideAt = this.t; if (!b) { const v = x.name && this.someone(d.on, d.team); if (v) this.suffer({ d: v }, x, 0); return; } if (d.on && (b.foe || {}).name !== d.on && !b.hits.length) { const v = this.someone(d.on, d.team); if (v) { b.foe = v; if (T.beat === b) b.d = v; } }   // 出招时没写打谁，看见结果才知道
     const l = b.hits.at(-1); if (l && x.dmg && !l.dmg && !l.shown) Object.assign(l, x); else { b.hits.push(x); if (b.landed) this.suffer(b, x, 0); }
   }
   // 组队时场上的一个人。同名的有好几个时，挑手上没活的那个
@@ -144,7 +145,7 @@ export class Stage {
     const old = this.actors, m = new Map(), used = new Set(), n = {}, me = this.s && this.s.hero; list = list.filter(p => p && p.name && !(p.id && me && p.id === me.id));
     const rows = list.slice(0, this.most()).map(p => { const b = p.id || p.name; return [b + '#' + (n[b] = (n[b] || 0) + 1), p]; }); for (const [k] of rows) if (old.has(k)) used.add(old.get(k).slot);
     for (const [k, p] of rows) {
-      let a = old.get(k); if (a) { a.state = p.state; a.gone = null; if (p.weapon !== undefined) this.rearm(a, p.weapon); if (p.state === 'faint') this.drop(a); else a.base = a === this.foe || this.grouped && this.fights(a) ? 'guard' : 'stand'; }
+      let a = old.get(k); if (a) { a.state = p.state; a.gone = null; if (p.weapon !== undefined) this.rearm(a, p.weapon); this.reface(a, p.face); if (p.state === 'faint') this.drop(a); else a.base = a === this.foe || this.grouped && this.fights(a) ? 'guard' : 'stand'; }
       else { let i = 0; while (used.has(i)) i++; used.add(i); a = this.actor(p, i); a.x = a.tx = this.slotX(i, a); if (now) a.born = -9; }
       a.key = k; m.set(k, a);
     }
@@ -156,6 +157,8 @@ export class Stage {
   }
   // 换一件兵器：衣服、站的地方都不动
   rearm(a, w) { const o = a.p.weapon; if ((o && o.name) === (w && w.name) && (o && o.kind) === (w && w.kind)) return; a.p = { ...a.p, weapon: w || null }; a.dress = npcDress(a.p); }
+  // 知道了是男是女、多大年纪，或者老板改了形象：人在原地换个样子
+  reface(a, face) { if (JSON.stringify(a.p.face || null) === JSON.stringify(face || null)) return; a.p = { ...a.p, face }; a.dress = npcDress(a.p); }
   find(d) { return [...this.actors.values()].filter(a => !a.gone && (d.id && a.id === d.id || a.name === d.name)).pop(); }
   leave(d) { const a = this.find(d); if (!a) { if (this.extra) this.extra--; return; } a.gone = { t: this.t, dead: d.dead }; if (d.dead) this.drop(a); else { const e = d.to && this.scene && this.scene.exits[d.to]; a.tx = e ? e.x : a.x + (a.x < this.hero.x ? -1 : 1) * 100; } }
 
@@ -166,7 +169,7 @@ export class Stage {
   }
   fight(e, now) {
     if (!e) return; if (this.ending) this.finish(this.ending.d); const n = e.name || '对手'; let a = this.find({ id: e.id, name: n });
-    if (!a || a.base === 'faint') { a = this.actor({ name: n, look: e.look || 'fighter', species: e.species, npc: e.npc ?? true, weapon: e.weapon }, 1); a.key = 'foe' + this.t; a.extra = true; a.x = this.home() + this.reach() * 2.2; this.actors.set(a.key, a); }
+    if (!a || a.base === 'faint') { a = this.actor({ name: n, look: e.look || 'fighter', species: e.species, npc: e.npc ?? true, weapon: e.weapon, face: e.face }, 1); a.key = 'foe' + this.t; a.extra = true; a.x = this.home() + this.reach() * 2.2; this.actors.set(a.key, a); }
     else if (e.weapon !== undefined) this.rearm(a, e.weapon);
     if (this.foe && this.foe !== a && this.foe.base !== 'faint' && !this.grouped) this.foe.base = 'stand'; this.foe = a; a.base = 'guard'; a.y = a.ty = FOOT + 2; this.combat = true; if (this.hero.base !== 'faint') this.hero.base = 'guard'; this.square(now);
     for (const b of this.queue.q) b.foe ||= a;
@@ -175,7 +178,8 @@ export class Stage {
   // 组队：我们在左，对手在右，前后错开；看热闹的退到后排，画淡一点
   form(now) {
     const h = this.home(), r = this.reach() * .8, lim = this.vw / 2 - 20, k = clamp((lim - r) / 80, .4, 1), men = [...this.actors.values()].filter(a => !a.gone && a.base !== 'faint'), foes = men.filter(a => this.fights(a) && a.team !== 'ally').sort((a, b) => (b === this.foe) - (a === this.foe)), ours = [this.hero, ...men.filter(a => this.fights(a) && a.team === 'ally')];
-    const put = (l, g) => l.forEach((a, i) => { const [dx, dy] = RANK[i % RANK.length], wide = Math.max(0, bodyOf(a).half - 17); a.y0 ??= a.y; a.tx = h + g * Math.min(lim, r + dx * k + wide); a.ty = FOOT + dy; if (a !== this.hero) a.base = 'guard'; }); put(ours, -1); put(foes, 1);
+    const put = (l, g) => { let more = 0; l.forEach((a, i) => { const [dx, dy] = RANK[i % RANK.length], wide = Math.max(0, bodyOf(a).half - 17); a.y0 ??= a.y; a.tx = h + g * Math.min(lim, r + dx * k + wide + more); a.ty = FOOT + dy; more += wide * 2; if (a !== this.hero) a.base = 'guard';
+      if ((a.x - h) * g < -6) { a.x = a.tx; a.y = a.ty; a.born = this.t; } }); }; put(ours, -1); put(foes, 1);   // 站在对面那边的不走过去，直接到自己这边现身，免得从人身上穿过
     let n = 0; for (const a of men) if (!ours.includes(a) && !foes.includes(a)) { a.y0 ??= a.y; a.base = 'stand'; const g = n % 2 ? -1 : 1; a.tx = h + g * Math.min(lim, r + 30 + (n >> 1) * 34); a.ty = FOOT - 46; n++; }
     if (now) for (const a of [this.hero, ...men]) { a.x = a.tx; a.y = a.ty; }
   }
@@ -215,7 +219,7 @@ export class Stage {
       if (same) { this.pend = null; this.room = r; const o = this.scene; if (Object.keys(o.exits).join() !== (r.exits || []).map(e => e.dir).join()) { const x = h.x, y = h.y; this.enter(r); h.x = x; h.y = y; if (this.combat) this.square(); } if (this.pendPeople) { this.place(this.pendPeople); this.pendPeople = null; } }
       else if (!this.trans && !busy && t - this.lastSwap > .6) {
         const e = this.scene && this.scene.exits[r.via]; if (this.ending) this.finish(this.ending.d);
-        if (this.quick || !e) this.swap(true); else { this.trans = { k: 'out', t, dur: .5, g: e.side === 'left' ? -1 : 1 }; h.tx = e.x; h.ty = e.y; const far = this.vw * .34; if (Math.abs(h.tx - h.x) > far) h.x = h.tx - Math.sign(h.tx - h.x) * far; }
+        if (this.quick || !e || r.maze && this.room && this.room.maze) this.swap(true); else { this.trans = { k: 'out', t, dur: .5, g: e.side === 'left' ? -1 : 1 }; h.tx = e.x; h.ty = e.y; const far = this.vw * .34; if (Math.abs(h.tx - h.x) > far) h.x = h.tx - Math.sign(h.tx - h.x) * far; }
       }
     }
     if (this.trans) { const T = this.trans, k = (t - T.t) / T.dur; if (T.k === 'out' && k >= 1) { this.swap(false); this.trans = { k: 'in', t, dur: .4, g: T.g }; } else if (T.k === 'in' && k >= 1) this.trans = null; }
@@ -251,10 +255,11 @@ export class Stage {
   }
   begin(b, T = this.main) {
     const t = this.t, h = this.hero, foe = b.foe || this.foe || { key: '?', x: this.home() + this.reach(), y: FOOT + 2, face: -1, base: 'guard' }, me = b.by !== 'enemy'; T.beat = b; if (b.side) b.d = foe; else { b.a = me ? h : foe; b.d = me ? foe : h; } b.t0 = t; b.shot = 0; b.beast = b.a.dress && b.a.dress.bite || null; b.i = this.turn = (this.turn || 0) + 1; b.p = plan(b, T.queue.length, this.calm); this.size(b.a); this.size(b.d); const e = b.p.e, a = b.a; if (b.quiet) return;
+    if (e.near && b.d !== a) { const used = new Set(this.all().map(T => T.beat).filter(q => q && q !== b && q.lane != null && q.d !== q.a && q.a.x < q.d.x === a.x < b.d.x).map(q => q.lane)); b.lane = 0; while (used.has(b.lane)) b.lane++; }
     if (b.other) a.at = t; const tag = b.other || b.side ? a.key : b.by, dk = b.side ? a.key : b.by;
     if (this.dual[dk] && !b.other && b.style !== 'dual') { this.dual[dk] = false; b.twice = true; }
-    if (this.grouped) this.shout(b, a); if (b.ult && !b.follow) { if (this.grouped) this.banner = null; else if (e.title) this.banner = { s: e.title, who: b.actor || a.name || '', col: colorsOf(e.color), at: this.real, dur: Math.max(.95, b.p.hit + .2), foe: !me, auto: b.auto }; else this.banner = null; if (!this.grouped) this.dim = { at: t, to: t + b.p.hit + .25, k: e.dim }; if (a.base !== 'faint') a.act = { name: 'charge', at: t, dur: b.p.strike, pose: e.pose }; this.fx.charge(e, a, t, b.p.charge, this.calm); }
-    else if (this.grouped) return;
+    const many = this.grouped || b.side; if (many) this.shout(b, a); if (b.ult && !b.follow) { if (many) this.banner = null; else if (e.title) this.banner = { s: e.title, who: b.actor || a.name || '', col: colorsOf(e.color), at: this.real, dur: Math.max(.95, b.p.hit + .2), foe: !me, auto: b.auto }; else this.banner = null; if (!many) this.dim = { at: t, to: t + b.p.hit + .25, k: e.dim }; if (a.base !== 'faint') a.act = { name: 'charge', at: t, dur: b.p.strike, pose: e.pose }; this.fx.charge(e, a, t, b.p.charge, this.calm); }
+    else if (many) return;
     else if (b.auto && b.name) { const k = 'auto' + tag + b.name; if (t - (this.named[k] ?? -9) > AUTO.every) { this.named[k] = t; this.fx.word(b.name, a.x, a.y - over(a, 116), t, me ? colorsOf(e.color)[1] : '#ff9583', { tag: 'auto' + tag, dur: AUTO.last, big: AUTO.big, auto: true }); } }
     else { const s = b.name || (b.ult ? e.title : null); if (s && (b.ult || t - (this.named[tag] ?? -9) > .5)) { this.named[tag] = t; this.fx.word(s + (b.n > 2 ? ` ×${b.n}` : ''), a.x, a.y - over(a, 100), t, !me ? b.ult ? '#ff9583' : '#ffc9b8' : b.ult ? colorsOf(e.color)[1] : '#ffeeb4', { tag: 'name' + tag, dur: b.ult ? .8 : 1, big: b.ult ? 1.6 : 1 }); } }
   }
@@ -271,16 +276,36 @@ export class Stage {
     h.shown = 1; const d = b.d, t = this.t + wait, r = h.res || (h.dmg ? 'hit' : null), me = d === this.hero, w = RESULT[r]; if (!d) return;
     if (r === 'dodge') { this.react(d, 'dodge', .45); this.fx.burst(this.calm ? 0 : 6, 'steel', d.x, d.y - 4, t, { an: -1.57, spread: 2.6, v0: 20, v1: 60 }); } else if (r === 'parry') { this.react(d, 'parry', .45); this.fx.play(w.sprite, w.color, d.x, d.y, t, w.last, { size: w.size, mid: d.mid }); if (!this.calm) this.fx.burst(w.sparks, w.color, d.x - (d.face || -1) * -12, d.y - (d.mid ?? 42) - 2, t); } else if (r === 'control') { this.react(d, 'bound', 1); this.fx.mark(w.mark, w.color, d, t, w.markLast, this.calm); } else if (r === 'hit') this.react(d, 'hit', b.ult ? .55 : .34);
     if (w && w.word) this.fx.word(w.word, d.x, d.y - over(d, 92), t, colorsOf(w.color)[0], { big: 1.2, dur: .7 });
+    if (h.name) this.fx.word(h.name, d.x, d.y - over(d, 136), t, me || d.team === 'ally' ? '#ffeeb4' : '#ffc9b8', { tag: 'guard' + d.key, big: AUTO.big, dur: 1.2 });   // 有名字的招架：名字写在“挡”上面（“挡”会往上飘 20），不像绝招那样放大字
     if (h.dmg && h.dmg.amount) this.fx.word(String(h.dmg.amount), d.x + (me ? -8 : 8), d.y - over(d, 102), t, h.dmg.crit || b.ult ? me ? '#ff5d4d' : '#ffb63a' : me ? '#ff8d7d' : '#fff3c9', { big: h.dmg.crit || b.ult ? 2 : 1.35, crit: h.dmg.crit, dur: b.ult ? 1.2 : .85 });
+  }
+  sideOf(a) { return a === this.hero || this.fights(a) && a.team === 'ally' ? -1 : this.fights(a) ? 1 : 0; }   // 我们在左 -1，对手在右 1
+  // 往前扑多远。几个人同时扑一个人，后来的停在后面一点；对面有人先扑过来了，就在他跟前停住，不换位
+  dash(b, a, dir, t) {
+    const gap = q => 8 + (a.half ?? 17) + (q.half ?? 17); let far = Math.abs(b.d.x - a.x) - gap(b.d) - Math.ceil((b.lane || 0) / 2) * 26;
+    if (this.grouped) for (const q of [this.hero, ...this.actors.values()]) if (q !== a && q !== b.d && !q.gone && q.base !== 'faint' && this.sideOf(q) === dir && (q.x - a.x) * dir > 0) far = Math.min(far, (q.x - a.x) * dir - gap(q) - Math.ceil((b.lane || 0) / 2) * 26);   // 打的是后排，就停在前排跟前，不从人身上穿过去
+    if (this.grouped) for (const { beat: q } of this.all()) if (q && q !== b && q.lane != null && q.i < b.i && (q.a.x - a.x) * dir > 0 && q.a.x < q.d.x !== a.x < b.d.x) { this.shift(q.a, t); far = Math.min(far, (q.a.x + q.a.ox - a.x) * dir - gap(q.a)); }
+    return Math.max(0, far);
   }
   // 出手的人往前扑、挨打的人往后退
   shift(a, t) {
-    let x = 0, y = 0; const b = this.beatOf(a); if (b && !b.quiet && b.d !== a && b.p.e.near && a.base !== 'faint') { const p = b.p, s = t - b.t0, dir = a.x < b.d.x ? 1 : -1, far = Math.max(0, Math.abs(b.d.x - a.x) - 8 - (a.half ?? 17) - (b.d.half ?? 17)), i = clamp((s - p.charge) / Math.max(.05, p.strike - p.charge), 0, 1), o = clamp((s - p.hit - .08) / Math.max(.1, Math.min(.3, p.end - p.hit - .08)), 0, 1); x = dir * far * ease(i) * (1 - o * o); if (this.grouped) y = (b.d.y - a.y) * ease(i) * (1 - o * o); if (b.p.e.pose === 'dash') y -= Math.sin(Math.min(1, i) * Math.PI) * 16; }
+    let x = 0, y = 0; const b = this.beatOf(a); if (b && !b.quiet && b.d !== a && b.p.e.near && a.base !== 'faint') { const p = b.p, s = t - b.t0, dir = a.x < b.d.x ? 1 : -1, far = this.dash(b, a, dir, t), i = clamp((s - p.charge) / Math.max(.05, p.strike - p.charge), 0, 1), o = clamp((s - p.hit - .08) / Math.max(.1, Math.min(.3, p.end - p.hit - .08)), 0, 1); x = dir * far * ease(i) * (1 - o * o); if (this.grouped) y = (b.d.y - a.y + (b.lane ? b.lane % 2 ? -12 : 12 : 0)) * ease(i) * (1 - o * o); if (b.p.e.pose === 'dash') y -= Math.sin(Math.min(1, i) * Math.PI) * 16; }
     const k = a.act; if (k) { const u = clamp((t - k.at) / k.dur, 0, 1), g = -(a.face || 1); if (k.name === 'dodge') { x += g * 20 * Math.sin(u * Math.PI); y -= 13 * Math.sin(Math.min(1, u * 1.5) * Math.PI); } else if (k.name === 'hit') x += g * (k.soft ? 3 : 8) * (1 - u) * Math.min(1, u * 8); else if (k.name === 'charge' && !this.calm) x += Math.round(Math.sin(t * 60)) * .6 * u; }
     a.ox = x; a.oy = y;
   }
 
   // ---- 画 ----
+  // 谁画在前面：放绝招的、绝招名还亮着的最前，其次是正在出手的，再按远近
+  front(a) { const b = this.beatOf(a); if (b && b.ult && !b.quiet) return 2; for (const q of this.shouts.values()) if (q.a === a && q.rank === 2 && this.real < q.at + q.dur) return 2; return this.grouped && b && !b.quiet ? 1 : 0; }
+  order() { return [this.hero, ...this.actors.values()].map(a => [a, this.front(a)]).sort((a, b) => a[1] - b[1] || a[0].y - b[0].y).map(q => q[0]); }
+  shown(a) { const foe = a === this.foe; if (a.gone || !a.name || this.trans && a !== this.hero) return false; return a === this.hero || foe || a.dress && a.dress.species === 'unknown' || !(this.combat || this.grouped) || this.t - (a.at ?? -9) < 5 || this.grouped && this.fights(a); }
+  // 名字写多高（屏幕像素）。几个人挤在一处时，放绝招的原地写，别人的往上让
+  names(sx, sy) {
+    const u = this.u, done = []; for (const a of this.order().reverse()) {
+      if (!this.shown(a)) { a.ny = null; continue; } const x = (a.x + (a.ox || 0) - this.cam) * this.Z + sx, w = a.name.length * u * 6 + u * 2; let y = (a.y + (a.oy || 0) - heightOf(a) - 7 - this.top) * this.Z + sy;
+      if (this.combat || this.grouped) for (let n = 0; n < 12; n++) { const q = done.find(q => Math.abs(q.x - x) < q.w + w && Math.abs(q.y - y) < u * 13); if (!q) break; y = q.y - u * 13; } done.push({ x, y, w }); a.ny = y;
+    }
+  }
   frame(now) {
     const real = (now - this.t0) / 1000, idle = real > (this.live || 0), gap = this.calm && idle ? .25 : idle ? .083 : .03; if (real - this.last < gap && !this.dirty) return;
     let dt = Math.min(.12, Math.max(0, real - this.last)); this.last = this.real = real; this.dirty = false; if (this.hold > 0) { const k = Math.min(this.hold, dt); this.hold -= k; dt -= k; } this.t += dt; this.step(dt); if (this.scene) this.draw(this.t, dt);
@@ -297,7 +322,7 @@ export class Stage {
     // 走路换场时整块路牌都不画：字写在大画布上，盖不住也擦不掉，单剩一块空木板更难看
     const signs = this.trans || this.bare ? [] : this.clear(this.signs(s)); for (const q of signs) this.board(c, q); if (dim) { c.fillStyle = `rgba(9,6,22,${dim})`; c.fillRect(0, 0, vw, vh); }
     c.save(); c.translate(-cam, -top); this.fx.draw(c, t, true); c.restore();
-    const list = [h, ...this.actors.values()].sort((a, b) => a.y - b.y); m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, vw, vh); m.save(); m.translate(-cam, -top); for (const a of list) this.fig(m, a, t, false); m.restore();
+    const list = this.order(); m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, vw, vh); m.save(); m.translate(-cam, -top); for (const a of list) this.fig(m, a, t, false); m.restore();
     if (g && g.shade[1] > .02 && !dim) { m.globalCompositeOperation = 'source-atop'; m.globalAlpha = g.shade[1]; m.fillStyle = `rgb(${g.shade[0]})`; m.fillRect(0, 0, vw, vh); m.globalAlpha = 1; m.globalCompositeOperation = 'source-over'; } c.drawImage(this.men, 0, 0);
     c.save(); c.translate(-cam, -top); this.fx.draw(c, t, false); if (h.base === 'meditate' && !h.walk && !calm) for (let i = 0; i < 7; i++) { const v = (t * .3 + i / 7) % 1; c.fillStyle = `rgba(190,240,200,${.8 * (1 - v)})`; c.fillRect(R(h.x + Math.sin(i * 2.4 + v * 5) * 20), R(h.y - 6 - v * 64), v < .4 ? 2 : 1, 2); } c.restore();
     this.air(c, t, s.inside ? null : wx, g && g.air);
@@ -307,7 +332,7 @@ export class Stage {
     const C = this.c; let sx = 0, sy = 0; if (this.shake) { const k = 1 - (this.real - this.shake.at) / .32; if (k > 0) { const q = this.shake.k * 5 * k * k; sx = R(Math.sin(this.real * 97) * q) * Z; sy = R(Math.cos(this.real * 83) * q * .7) * Z; } else this.shake = null; }
     C.setTransform(1, 0, 0, 1, 0, 0); C.globalAlpha = 1; C.imageSmoothingEnabled = false; if (sx || sy) C.drawImage(this.lo, 0, 0, vw * Z, vh * Z); C.drawImage(this.lo, sx, sy, vw * Z, vh * Z);
     for (const q of signs) this.text(q.s, (q.X + q.w / 2) * Z + sx, (q.y + q.hh / 2) * Z + sy, this.u, '#fbe9c2', { a: 1 - dim * .9, edge: '#2a1a10' });
-    for (const a of list) { this.label(a, sx, sy); this.badges(C, a, sx, sy); } this.speak(C, sx, sy); this.fx.drawWords((w, k, z, dy, al) => this.text((w.crit ? '暴击 ' : '') + w.s, (w.x - cam) * Z + sx, (w.y - top + dy) * Z + sy, this.u * w.big * z, w.col, { a: al, auto: w.auto }), t); if (this.banner) this.plate(C); if (this.shouts.size) this.cries(C, sx, sy);
+    this.names(sx, sy); for (const a of list) { this.label(a, sx, sy); this.badges(C, a, sx, sy); } this.speak(C, sx, sy); this.fx.drawWords((w, k, z, dy, al) => this.text((w.crit ? '暴击 ' : '') + w.s, (w.x - cam) * Z + sx, (w.y - top + dy) * Z + sy, this.u * w.big * z, w.col, { a: al, auto: w.auto }), t); if (this.banner) this.plate(C); if (this.shouts.size) this.cries(C, sx, sy);
     if (this.extra && !this.combat) { const m = vw / 2, y = signs.reduce((y, q) => q.X < m + 34 && q.X + q.w > m - 34 && q.y + q.hh > vh - 18 ? Math.min(y, q.y - 7) : y, vh - 9); this.text(`此处还有 ${this.extra} 人`, this.cv.width / 2, y * Z, this.u, '#f4f1e2'); }   // 底下有路牌就写在牌子上方 C.setTransform(1, 0, 0, 1, 0, 0);
   }
   fig(m, a, t) {
@@ -357,12 +382,14 @@ export class Stage {
   }
   // 脚下的特殊效果，一行一块
   badges(C, a, sx, sy) {
-    if (a.gone || !a.marks || !a.marks.length || this.trans) return; a.marks = a.marks.filter(m => m.to > this.real); const u = this.u, x = (a.x + (a.ox || 0) - this.cam) * this.Z + sx; let y = (a.y + 7 - this.top) * this.Z + sy;
-    for (const m of a.marks) { C.font = `${Math.max(8, R(u * 12))}px ${FONT}`; const w = C.measureText(m.text).width + u * 8; this.chip(C, m.text, x - w / 2, y, u, .92 * clamp((m.to - this.real) / .3, 0, 1) * clamp((this.real - m.at) / .1, .3, 1), ['#17131f', m.col[1], m.col[0]]); y += u * 20; }
+    if (a.gone || !a.marks || !a.marks.length || this.trans) return; a.marks = a.marks.filter(m => m.to > this.real); const u = this.u, x = (a.x + (a.ox || 0) - this.cam) * this.Z + sx, half = u * 8 + Math.max(1, R(u)), dp = this.cv.width / (this.cv.clientWidth || this.cv.width), L = a.marks.map(m => { C.font = `${Math.max(8, R(u * 12))}px ${FONT}`; return [m, C.measureText(m.text).width + u * 8]; }), wide = Math.max(...L.map(l => l[1])) / 2;
+    // 下面有按钮、播报或者到了画面底边，整叠往上让，盖住小腿也比看不见字好
+    let y = (a.y + 7 - this.top) * this.Z + sy; const low = Math.min(this.cv.height, ...(this.blocks || []).filter(b => b[0] * dp < x + wide && b[2] * dp > x - wide && b[3] * dp > y && b[1] * dp > y - this.Z * 40).map(b => b[1] * dp)); y = Math.min(y, low - u * 3 - half - (L.length - 1) * u * 20);
+    for (const [m, w] of L) { this.chip(C, m.text, x - w / 2, y, u, .92 * clamp((m.to - this.real) / .3, 0, 1) * clamp((this.real - m.at) / .1, .3, 1), ['#17131f', m.col[1], m.col[0]]); y += u * 20; }
   }
   label(a, sx, sy) {
-    if (a.gone || !a.name || this.trans && a !== this.hero) return; const me = a === this.hero, foe = a === this.foe; const pal = this.grouped && a.team === 'ally' && this.fights(a), on = !me && !foe && (this.t - (a.at ?? -9) < 5 || this.grouped && this.fights(a)); if (!me && (this.combat || this.grouped) && !foe && !on) return; const s = a.name.slice(0, 8) + (a.state === 'offline' ? '（离线）' : '');
-    this.text(s, (a.x + (a.ox || 0) - this.cam) * this.Z + sx, (a.y - heightOf(a) - 7 - this.top) * this.Z + sy, this.u, me ? '#ffe7a6' : pal ? '#a9f0c8' : foe || on ? '#ffb5a2' : a.npc === false ? '#b9ece2' : '#f6f3e6', { a: a.y < FOOT - 20 && !me ? .85 : 1 });
+    if (!this.shown(a)) return; const me = a === this.hero, foe = a === this.foe, pal = this.grouped && a.team === 'ally' && this.fights(a), on = !me && !foe && (this.t - (a.at ?? -9) < 5 || this.grouped && this.fights(a)), s = a.name.slice(0, 8) + (a.state === 'offline' ? '（离线）' : '');
+    this.text(s, (a.x + (a.ox || 0) - this.cam) * this.Z + sx, a.ny ?? (a.y - heightOf(a) - 7 - this.top) * this.Z + sy, this.u, me ? '#ffe7a6' : pal ? '#a9f0c8' : foe || on ? '#ffb5a2' : a.npc === false ? '#b9ece2' : '#f6f3e6', { a: a.y < FOOT - 20 && !me ? .85 : 1 });
   }
   // 头顶一句话：没打架时才写，写在名字上面
   speak(C, sx, sy) {
@@ -372,7 +399,7 @@ export class Stage {
   }
   // 组队时各人头上的招名。先摆绝招，再摆普通招；挤到一起就往上让，牵一条线指回本人
   cries(C, sx, sy) {
-    const u = this.u, cw = this.cv.width, dp = cw / (this.cv.clientWidth || cw), roof = (this.inset || 0) * dp + u * 3, done = [], hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1], X = a => (a.x + (a.ox || 0) * .3 - this.cam) * this.Z + sx, Y = a => (a.y - heightOf(a) - 7 - this.top) * this.Z + sy;
+    const u = this.u, cw = this.cv.width, dp = cw / (this.cv.clientWidth || cw), roof = (this.inset || 0) * dp + u * 3, done = [], hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1], X = a => (a.x + (a.ox || 0) * .3 - this.cam) * this.Z + sx, Y = a => a.ny ?? (a.y - heightOf(a) - 7 - this.top) * this.Z + sy;
     for (const a of [this.hero, ...this.actors.values()]) if (a.name && !a.gone && (a === this.hero || this.fights(a))) { const w = a.name.length * u * 6 + u * 2; done.push([X(a) - w, Y(a) - u * 8, X(a) + w, Y(a) + u * 7]); }
     for (const q of [...this.shouts.values()].sort((a, b) => b.rank - a.rank || a.at - b.at)) {
       const k = this.real - q.at, a = q.a; if (k > q.dur || a.gone && !a.gone.dead) { this.shouts.delete(q.key); continue; }

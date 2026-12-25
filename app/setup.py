@@ -71,7 +71,11 @@ def opened():
     return k, t.strip()
 
 
-def rows_text(rows): return ''.join('  %s 第 %d 行\n' % r[:2] for r in rows)
+def rows_text(rows):
+    """一个文件一行；十几个角色存在一起的，只报几处。"""
+    by = {}
+    for r in rows: by.setdefault(r[0], []).append(r[1])
+    return ''.join('  %s %s\n' % (p, '第 %s 行' % '、'.join(map(str, dict.fromkeys(n))) if len(n) < 6 else '一共 %d 处' % len(n)) for p, n in by.items())
 
 
 def agree(o, names, rows, how):
@@ -126,7 +130,16 @@ def again(o, DIR):
         if x is None: cli.die(cli.public_text(k) + '\n没有加入：要你点头才行。把那一行最后的 bash 换成 bash -s -- --yes 再运行一次。')
         if x: cli.enter(k)
         else: say('没有加入，别的照旧。')
-    say(); cli.start([])
+    finish(o, conf); say(); cli.start([])
+
+
+def finish(o, conf):
+    """脚本里还有直接连游戏的地方（上次没装完，或者旧版没认出来）：画面好了就补上，不然角色不经过小程序。"""
+    if conf.get('how') != 'script' or not cli.ready(30): return
+    to = {(h, g): p for p, h, g in conf['listen']}; rows = [r for r in look(o)[2] if r[2:] in to]
+    if not rows: return
+    if not o['yes'] and not cli.ask('\n脚本里还有直接连游戏的地方，角色不会出现在画面里。要改成先到小程序（先备份，卸载时还原）：\n%s\n输入 y 回车就改： ' % rows_text(rows)): return say('脚本没有改，角色暂时不会出现在画面里。要改就把那一行再粘贴一次。')
+    cli.put('scripts', find.change(rows, to) + (cli.get('scripts') or [])); say('脚本改好了。')
 
 
 def leave_old(DIR, yes):
@@ -143,7 +156,7 @@ def main(args):
     if not root and not asked and not os.path.exists(os.path.join(up, 'now')) and not os.environ.get('PMXKX_NOROOT') and shutil.which('sudo') and (cli.quietly('sudo', '-n', 'true') or subprocess.CompletedProcess([], 1)).returncode == 0:
         keep = ['%s=%s' % (k, os.environ[k]) for k in ('SSH_CONNECTION',) if k in os.environ] + ['PMXKX_USER=' + cli.ssh()['user'], 'HOME=' + os.path.expanduser('~')]
         sys.stdout.flush(); sys.exit(subprocess.run(['sudo', '-n', 'env'] + keep + (['PMXKX_PASS=-'] if k else []) + [sys.executable, '-I', '-B', os.path.abspath(__file__)] + args, **({'input': raw.encode() + b'\n'} if k else {})).returncode)
-    if not root and os.path.isdir('/opt/pmxkx-view/v') and not asked: cli.die('这台服务器上已经用管理员身份装过了，输入 pmxkx-view 就能看网址。')
+    if not root and os.path.isdir('/opt/pmxkx-view/v') and not asked and not os.path.exists(os.path.join(up, 'now')): cli.die('这台服务器上已经用管理员身份装过了，输入 pmxkx-view 就能看网址。')
     DIR = cli.DIR = mine; os.environ['PMXKX_DIR'] = DIR; flat = next((d for d in (DIR,) + (() if asked else (up,)) if os.path.exists(os.path.join(d, 'app/cli.py'))), None)
     if os.path.exists(os.path.join(DIR, 'now')) and cli.get('conf'): return again(o, DIR)
     if os.path.isdir(DIR) and os.listdir(DIR) and flat != DIR and not os.path.isdir(os.path.join(DIR, 'v')): cli.die('%s 已经存在，但不是这个程序装的，没有动它。先把它移走再装。' % DIR)
@@ -178,7 +191,7 @@ def main(args):
         missed = why = tunnel.fetch(DIR, conf.get('cf'))
         if why: conf['share'] = 'open'; cli.put('conf', conf); disk.note(DIR, '看画面的网址：' + why)
     boots = cli.boot(); cli.launch()
-    if not cli.ready(30): cli.die('装上了，但没能打开。游戏不受影响。\n把这个文件发给给你这个程序的人：%s' % cli.at('log.txt'))
+    if not cli.ready(30): cli.die('这台服务器暂时装不了：画面程序打不开。游戏不受影响，照常玩。\n' + cli.trouble() + '修好的新版出来以后会自己换上，不用卸载。换好后把安装那一行再粘贴一次。\n运行记录在 %s' % cli.at('log.txt'))
     if how == 'route':                                        # 规则加不上，退到改脚本
         for _ in range(60):
             if (cli.get('guard') or {}).get('on'): break
@@ -198,14 +211,13 @@ def main(args):
     url, first = cli.address(conf, cli.get('guard') or {})
     if conf['share'] == 'open': say('\n自动网址在这台服务器上用不了，要自己放行一次（只做一次）：\n\n%s\n\n做完用手机或电脑打开这个网址：\n\n  %s\n%s\n这种办法没有加密。\n不想放行的话，过一小时输入 pmxkx-view link ，再试一次自动网址，有时只是对方一时忙。\n两样都不行就输入 pmxkx-view local ，用自己电脑上的命令行看。' % (cli.door(conf), url, first))
     elif conf['share'] == 'local': say('\n' + first + '\n  ' + url)
-    elif url: say('\n好了。用手机或电脑打开这个网址：\n\n  ' + url)
+    elif url: say('\n装好了。做完最后一步，用手机或电脑打开这个网址：\n\n  ' + url + ('\n\n点角色名字旁边的“换人”，在“朋友的”下面找你的角色。' if cli.site(conf, cli.get('guard')) else ''))
     else: say('\n装好了，但网址还没有通，会一直自动重试。过一会儿输入 pmxkx-view 看。')
     if missed: import tunnel; say('\n自动网址要用的程序%s，每小时会自动再试。\n' % missed + tunnel.by_hand())
     if how == 'manual': say('\n还差一步，在这台服务器上做：把客户端脚本里 #session 那一行的地址 %s 换成 127.0.0.1 ，后面的数字写 %d 。' % (main[0], port))
-    say('\n然后在游戏里重新登录一次，画面就会动起来。')
     say((cli.OPEN if cli.site(conf, cli.get('guard')) else '谁拿到这个网址都能看，别发到群里。') + '以后想再看网址，输入 %s' % ('pmxkx-view' if any(os.path.realpath(os.path.join(p, 'pmxkx-view')) == os.path.realpath(link) for p in os.environ.get('PATH', '').split(':')) else link))
-    if how == 'script' : say('脚本已经改好，正开着的客户端要重新读一次脚本，或者退出再打开。')
     if not boots: say('这台服务器重启以后，要输入一次 pmxkx-view 才会再打开。')
+    say('\n最后一步，必须做，不做就看不到画面：\n' + cli.last(conf, find.direct()))
 
 
 if __name__ == '__main__':

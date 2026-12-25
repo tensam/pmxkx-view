@@ -8,8 +8,8 @@
 # 这个脚本只负责下载、核对、解开，其余在包里的 app/setup.py。
 # 全部写在函数里，最后一行才执行：脚本只下载到一半时什么都不会做。
 
-VERSION='202612250600-1f0300f5'
-SHA256='1d8bdf0cf893fd152134eb88259e81e5564151db17052ca075e6216d165f0fec'
+VERSION='202612250924-41870cb2'
+SHA256='c482ecacedb639adc41bcb2cff629b98d5b95d15c69ac6f765246636387f5f44'
 
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -31,7 +31,7 @@ no_python() {
   elif command -v pacman >/dev/null 2>&1; then how='sudo pacman -S python'
   elif command -v zypper >/dev/null 2>&1; then how='sudo zypper install python3'
   elif command -v apk >/dev/null 2>&1; then how='sudo apk add python3'; fi
-  die "需要 Python 3.6 或更新的版本，这台机器上没有找到。先装上：
+  die "这台服务器暂时装不了：需要 Python 3.6 或更新的版本，没有找到。先装上：
 
   $how
 
@@ -43,7 +43,7 @@ fetch() {      # fetch 网址 存到哪
     case $1 in https://*) set -- "$1" "$2" --proto '=https' ;; esac
     curl -fL --progress-bar --connect-timeout 8 --speed-limit 1000 --speed-time 20 "${@:3}" -o "$2" "$1" </dev/null
   elif command -v wget >/dev/null 2>&1; then wget -q -T 10 -t 1 -O "$2" "$1" </dev/null
-  else die '需要 curl 或 wget 才能下载。装上其中一个再试。'; fi
+  else die '这台服务器暂时装不了：需要 curl 或 wget 才能下载。装上其中一个再试。'; fi
 }
 
 right() { [ "$("$PY" -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1")" = "$SHA256" ]; }

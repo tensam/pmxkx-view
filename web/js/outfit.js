@@ -2,6 +2,7 @@
 // 一身衣服（outfit）的写法见 gear.js。结果由 assets.js 按帧存着，同一身只算一次。
 import { hsl, rgb, unhsl, keep } from './assets.js';
 import { drawArms } from './arms.js';
+import { build, groom } from './looks.js';
 
 const EDGE = [20, 18, 28], PAD = 14;
 // 各套素材的底子：衣服区、腿区、靴区的平均亮度（换色时按它算明暗），steel 兵器是不是铁的，wood 杆子的 [色相起, 止, 最低饱和度]
@@ -9,6 +10,9 @@ const BODY = {
   archer: { torso: .29, legs: .16, boots: .27, wood: [10, 32, .3] }, fanscholar: { torso: .66, legs: .7, boots: .25, wood: [0, 30, .3] }, heroine: { torso: .32, legs: .16, boots: .13, steel: 1 }, monk: { torso: .48, legs: .48, boots: .4, wood: [18, 34, .3] },
   saber: { torso: .17, legs: .12, boots: .11, steel: 1, bare: 1 }, spearman: { torso: .25, legs: .24, boots: .1, steel: 1 }, staffbeggar: { torso: .32, legs: .36, boots: .4, wood: [52, 95, .25] }, swordsman: { torso: .27, legs: .19, boots: .1, steel: 1 }, twinblade: { torso: .3, legs: .2, boots: .13, steel: 1 },
 };
+
+// 抬起来的胳膊、肩头会伸到头旁边，按衣料的颜色认，不当头发
+const CLOTH = { heroine: (h, s, l) => (h > 330 || h < 12) && s > .55 && l > .1, swordsman: (h, s, l) => h > 205 && h < 250 && s > .28 && l > .12, twinblade: (h, s, l) => h > 240 && h < 300 && s > .3 && l > .14, archer: (h, s, l) => h > 180 && h < 215 && s > .4 && l > .14 };
 
 // 帽子：19 格宽，第 9 列对准头的正中，* 号那行压在眉毛上。o 描边 1 暗 2 中 3 亮 t 镶边 T 镶边亮 r 红 R 亮红 w 白 h 用头发色 空格透明
 const HATS = {
@@ -44,14 +48,15 @@ function dressUp(p, at, o) {
   for (let i = 0; i < n; i++) {
     if (!solid[i]) continue; const x = i % w, y = (i / w) | 0, q = i * 4, [H, S, L] = hsl(p[q], p[q + 1], p[q + 2]), inHead = x > X0 - 12 && x < X0 + hw + 3 && y < neck + 1, skin = H > 8 && H < 34 && S > .3 && L > (name === 'monk' ? .5 : .46) && p[q] > 150;
     const far = Math.abs(x - cx), steel = B.steel && S < .3 && L > .34 && (name !== 'spearman' || far > 11 || L > .72), wood = B.wood && S > B.wood[2] && H >= B.wood[0] && H <= B.wood[1] && !skin && (name !== 'monk' || far > 13 && L < .55);
-    if (inHead) kind[i] = skin ? 1 : x > X0 - 12 && L < .34 && !(wood && !body[i]) ? 2 : body[i] ? 2 : 6;
+    if (inHead && !skin && CLOTH[name] && (x > X0 + hw - 2 || y > neck - 4) && CLOTH[name](H, S, L)) kind[i] = 3;
+    else if (inHead) kind[i] = skin ? 1 : x > X0 - 12 && L < .34 && !(wood && !body[i]) ? 2 : body[i] ? 2 : 6;
     else if (skin && !(name === 'monk' && S > .72 && H > 28)) kind[i] = 1;
     else if (steel || !body[i] || wood && name !== 'archer') kind[i] = 6;
     else if (name === 'swordsman' && (H > 340 || H < 12) && S > .45) kind[i] = 7;
     else kind[i] = y <= waist + 8 ? 3 : y < boot ? 4 : 5;
   }
   if (name === 'swordsman') for (let i = 0; i < n; i++) if (kind[i] === 6) { const [H, S] = hsl(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]); if ((H > 340 || H < 12) && S > .4) kind[i] = 7; }
-  if (name === 'heroine') for (let i = 0; i < n; i++) if (kind[i] === 6 && ((i / w) | 0) > neck + 1) { const [H, S] = hsl(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]); if ((H > 330 || H < 8) && S > .45) kind[i] = 3; }   // 伸直的胳膊、飘带太细，按颜色认回衣服
+  if (name === 'heroine') for (let i = 0; i < n; i++) if (kind[i] === 6 && (((i / w) | 0) > neck - 4 || i % w > X0 + hw - 2)) { const [H, S] = hsl(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]); if ((H > 330 || H < 8) && S > .45) kind[i] = 3; }   // 伸直的胳膊、飘带太细，按颜色认回衣服
   // 零星几点像皮肤的（葫芦、镶边）归到旁边的衣服里
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (kind[i] !== 1 || y < neck + 6) continue; let q = 0; for (const d of [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1]) if (kind[i + d] === 1) q++; if (q < 3) kind[i] = y <= waist + 8 ? 3 : y < boot ? 4 : 5; }
   if (o.bare || o.prop) {
@@ -59,7 +64,7 @@ function dressUp(p, at, o) {
     if (name === 'staffbeggar' || name === 'heroine') for (let i = 0; i < n; i++) if (kind[i] && ((i / w) | 0) < neck + 1) { const q = i * 4, [H, S, L] = hsl(p[q], p[q + 1], p[q + 2]); if (name === 'heroine') { if (H > 280 && H < 328 && S > .3 && L > .2 || kind[i] !== 1 && L > .6) kind[i] = 6; } else if (kind[i] !== 1 && H > 45 && H < 170 && S > .18) { const g = Math.round(255 * Math.min(L, .2)); p[q] = g; p[q + 1] = g - 2; p[q + 2] = g; kind[i] = body[i] ? 2 : 6; } }
     if (name === 'monk') for (let i = 0; i < n; i++) if (kind[i] && !body[i] && Math.abs(i % w - cx) > 13) kind[i] = 6; disarm(p, w, h, kind, solid, er); }
   const set = (i, c) => { const q = i * 4; p[q] = c[0]; p[q + 1] = c[1]; p[q + 2] = c[2]; p[q + 3] = 255; }, lum = i => hsl(p[i * 4], p[i * 4 + 1], p[i * 4 + 2])[2];
-  const main = ramp(o.body), trim = ramp(o.trim || '#d9a441'), legs = ramp(o.legs || '#3a3a46'), boots = ramp(o.boots || '#33303c'), glove = o.hands ? ramp(o.hands) : null;
+  const main = ramp(o.body), trim = ramp(o.trim || '#d9a441'), legs = ramp(o.legs || o.skirt === 'gown' && (o.under || o.trim) || '#3a3a46'), boots = ramp(o.boots || '#33303c'), glove = o.hands ? ramp(o.hands) : null;
   const tone = (R, l, mean) => { const k = l / mean; return l < .07 ? EDGE : k < .55 ? R[0] : k < .85 ? R[1] : k < 1.22 ? R[2] : k < 1.6 ? R[3] : R[4]; };
   // 光膀子的那套（刀客）穿了甲就把上臂也盖住，只留小臂和手
   const sleeve = o.sleeve !== false && (B.bare || name === 'monk' && o.sleeve);
@@ -75,21 +80,24 @@ function dressUp(p, at, o) {
   // ---- 袍摆、战裙：一行一行填在两腿之间，兵器和手留在前面 ----
   const drawn = new Uint8Array(n);
   if (o.skirt) {
-    const end = o.skirt === 'long' ? foot - 6 : o.skirt === 'mid' ? knee + 7 : knee + 1, top = waist - 1; let sum = 0, cnt = 0;
+    const gown = o.skirt === 'gown', S2 = gown ? ramp(o.under || o.trim || '#d9a441') : main, end = gown ? foot - 1 : o.skirt === 'long' ? foot - 6 : o.skirt === 'mid' ? knee + 7 : knee + 1, top = gown ? waist - 7 : waist - 1; let sum = 0, cnt = 0;
     for (let y = waist - 5; y < waist + 5; y++) for (let x = Math.round(cx) - 22; x < cx + 22; x++) if (er[y * w + x] && kind[y * w + x] === 3) { sum += x; cnt++; }
-    const hip = cnt ? Math.max(cx - 12, Math.min(cx + 12, sum / cnt)) : cx; let pl = hip - 9, pr = hip + 9;
+    const hip = cnt ? Math.max(cx - 12, Math.min(cx + 12, sum / cnt)) : cx; const girth = gown ? 6 : 9, step = gown ? 2.4 : 1.3; let pl = hip - girth, pr = hip + girth;
     for (let y = top; y < Math.min(h - 1, end); y++) {
       // 腿张多开裙子就跟多开；胳膊、飘带不算
       let a = hip, b = hip; if (y > waist + 6) for (let x = Math.round(hip) - 34; x < hip + 34; x++) { const i = y * w + x; if (x > 0 && x < w && er[i] && (kind[i] === 4 || kind[i] === 5)) { a = Math.min(a, x - 2); b = Math.max(b, x + 2); } }
-      const u = (y - top) / Math.max(1, end - top), out = o.skirt === 'long' ? 11.5 : 11, l = Math.round(pl = Math.max(pl - 1.3, Math.min(pl, a, hip - 9 - u * (out - 9)))), r = Math.round(pr = Math.min(pr + 1.3, Math.max(pr, b, hip + 9 + u * (out - 9))));
+      const u = (y - top) / Math.max(1, end - top), out = gown ? 14 : o.skirt === 'long' ? 11.5 : 11, l = Math.round(pl = Math.max(pl - step, Math.min(pl, a, hip - girth - u * (out - girth)))), r = Math.round(pr = Math.min(pr + step, Math.max(pr, b, hip + girth + u * (out - girth))));
       for (let x = Math.max(1, l); x <= Math.min(w - 2, r); x++) {
-        const i = y * w + x; if (solid[i] && (kind[i] === 6 || kind[i] === 7 || kind[i] === 1 && y < knee)) continue; const v = (x - l) / Math.max(1, r - l), last = y >= end - 1, hem = y >= end - 3;
-        let c = x === l || x === r || last ? EDGE : hem ? (v < .3 ? trim[1] : trim[2]) : v < .2 ? main[1] : v > .8 ? main[3] : main[2];
-        if (!hem && x !== l && x !== r) { const fold = Math.sin(v * 9 + (y - top) * .06); if (fold > .8) c = main[1]; if (o.open && Math.abs(v - .62) < .1 + u * .08) c = Math.abs(v - .62) > .07 + u * .08 ? trim[2] : legs[2]; if (o.skirt === 'tasset' || o.pat === 'lamel' || o.pat === 'scale') { const g = pattern(o.pat === 'plain' ? 'lamel' : o.pat, x - Math.round(cx), y - neck, c, .3, main, trim, .3); c = g; } }
+        const i = y * w + x; if (solid[i] && (kind[i] === 6 && !(gown && lum(i) < .3) || kind[i] === 7 || kind[i] === 1 && y < knee)) continue; const v = (x - l) / Math.max(1, r - l), last = y >= end - 1, hem = y >= end - 3;
+        let c = x === l || x === r || last ? EDGE : hem ? (gown ? v < .3 ? main[1] : main[2] : v < .3 ? trim[1] : trim[2]) : gown && y < top + 4 ? (y === top ? EDGE : y === top + 1 ? trim[4] : trim[1]) : v < .2 ? S2[1] : v > .8 ? S2[3] : S2[2];
+        if (!hem && x !== l && x !== r && !(gown && y < top + 4)) { const fold = Math.sin(v * (gown ? 15 : 9) + (y - top) * .06); if (fold > .8) c = S2[1]; else if (gown && fold < -.85) c = S2[3]; if (o.open && Math.abs(v - .62) < .1 + u * .08) c = Math.abs(v - .62) > .07 + u * .08 ? trim[2] : legs[2]; if (o.skirt === 'tasset' || o.pat === 'lamel' || o.pat === 'scale') { const g = pattern(o.pat === 'plain' ? 'lamel' : o.pat, x - Math.round(cx), y - neck, c, .3, main, trim, .3); c = g; } }
         set(i, c); drawn[i] = 1;
       }
+      // 长裙外面不露裤腿、衣角
+      if (gown && y > waist + 6 && y < end - 1) for (let x = Math.max(0, l - 24); x < Math.min(w, r + 25); x++) { const i = y * w + x; if ((x < l || x > r) && (kind[i] === 4 || kind[i] === 5 || kind[i] === 3 && er[i])) { p[i * 4 + 3] = 0; solid[i] = kind[i] = 0; } }
     }
   }
+  if (o.beads) for (let q = 0; q <= 14; q++) { const u = q / 14, x = Math.round(cx - 5 + u * 11), y = Math.round(neck + 2 + Math.sin(u * Math.PI) * 9), i = y * w + x; if (kind[i] === 3 || drawn[i]) set(i, q % 2 ? [84, 48, 34] : [150, 92, 60]); }
   // 腰带
   if (o.belt) { const R = ramp(o.belt), y0 = waist - 3; for (let y = y0; y < y0 + 3; y++) for (let x = Math.round(cx) - 13; x < cx + 14; x++) { const i = y * w + x; if (x < 0 || x >= w || kind[i] !== 3) continue; set(i, y === y0 + 2 ? R[1] : R[2]); if (Math.abs(x - cx - 2) < 2) set(i, trim[3]); } }
   const plot = (x, y, c, under) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= w || y >= h) return; const i = y * w + x; if (under && (solid[i] || drawn[i])) return; set(i, c); if (!under) drawn[i] = 1; };
@@ -101,6 +109,8 @@ function dressUp(p, at, o) {
   if (o.shoulder === 'fur') { const F = ramp(o.fur || '#d8cfc0'); for (let u = -10; u <= 9; u++) { const b = 2 + ((u * 7 + 90) % 3 === 0 ? 1 : 0), y = sy - 2 + Math.abs(u) * .28; for (let v = -b; v <= b; v++) { const i = Math.round(y + v) * w + Math.round(cx + u); if (!front(i)) plot(cx + u, y + v, v === -b || v === b || u === -10 || u === 9 ? EDGE : (u + v) % 3 ? F[2] : F[3]); } } }
   if (o.mirror) ball(cx + 3, neck + 9, 4, 4, trim, (u, v) => u + v < -1 ? [255, 250, 225] : u + v > 3 ? trim[1] : trim[2]);
   if (o.collar) { const C = ramp(o.collar); for (let q = 0; q < 9; q++) for (const e of [0, 1]) { const i = Math.round(neck + 1 + q) * w + Math.round(cx + 7 - q * .9 + e); if (kind[i] === 3) set(i, e ? C[3] : C[2]); } }
+  // ---- 头脸 ----
+  const F = o.face; if (F) groom(p, at, F, kind, { trim: rgb(o.trim || '#d9a441'), cap: rgb(o.body), hatted: o.hat && o.hat.k !== 'pin' && o.hat.k !== 'band' }), n && solid.forEach((_, i) => { solid[i] = p[i * 4 + 3] > 60 ? 1 : 0; });
   // ---- 胡须、帽子 ----
   const stamp = (art, x, y, R, H, t = trim) => art.forEach((row, v) => { for (let u = 0; u < row.length; u++) { const k = row[u]; if (k === ' ') continue; const c = k === 'o' ? EDGE : k === 't' ? t[2] : k === 'T' ? t[4] : k === 'r' ? [160, 40, 34] : k === 'R' ? [232, 92, 66] : k === 'w' ? [240, 236, 214] : k === 'h' ? H[(u + v) % 3 ? 2 : 1] : R[k] || R[2]; plot(x + u, y + v, c); } });
   if (o.beard && name !== 'monk') stamp(o.beard.long ? BEARD : GOATEE, cx - 1, neck - 2, main, ramp(o.beard.c));
@@ -111,7 +121,19 @@ function dressUp(p, at, o) {
   }
   // ---- 披风：画在人后面 ----
   if (o.cape) { const C = ramp(o.cape), y0 = neck + 1, y1 = foot - 9; for (let y = y0; y < y1; y++) { const u = (y - y0) / (y1 - y0), l = cx - 11 - u * (anim === 'walk' ? 13 : 8) + Math.sin(u * 5) * 1.2, r = cx + 4 + u * 3; for (let x = Math.round(l); x <= r; x++) { const v = x - l; plot(x, y, v < 1 || y >= y1 - 1 ? EDGE : y >= y1 - 3 ? trim[2] : Math.sin(v * .9 + u * 2) > .5 ? C[1] : C[2], true); } } }
+  if (o.clay) fire(p, w, h, o.clay, i => o.arms && kind[i] === 6 && !drawn[i], X0, Y0);
   if (o.prop) drawArms(p, at, o.prop, o.arms, i => kind[i] === 1);
+  if (F) build(p, at, F, neck, waist);
+}
+// 烧成陶俑：整个人只留明暗，换成陶土色，剩一点当年的彩绘，再裂几道缝、沾些土。铜兵器不变
+function fire(p, w, h, o, metal, X0, Y0) {
+  const [H, S, L] = hsl(...rgb(o.c)), a = o.paint ?? .16;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, q = i * 4; if (!p[q + 3] || metal(i)) continue; const l = hsl(p[q], p[q + 1], p[q + 2])[2]; if (l < .09) { p[q] = 38; p[q + 1] = 27; p[q + 2] = 26; continue; }
+    const u = x - Math.round(X0), v = y - Math.round(Y0), n = ((u * 73 ^ v * 151) >>> 0) % 97, zig = (k, at) => Math.abs(u - at - Math.abs(((v * k + 40) % 8) - 4) * .8) < .6;
+    const crack = zig(1, 3) && v > 4 && v < 17 || zig(3, 11) && v > 21 && v < 33 || zig(1, 0) && v > 38 && v < 52, k = crack ? .5 : n < 5 ? .82 : n > 92 ? 1.14 : 1, c = unhsl(H, S, Math.max(.1, Math.min(.86, L * (.42 + l * 1.15) * k)));
+    for (let j = 0; j < 3; j++) p[q + j] = c[j] * (1 - a) + p[q + j] * a;
+  }
 }
 // 空着手：把兵器那些像素抹掉。压在身上的用旁边的衣料补上，露在外面的擦成透明，再清掉剩下的描边和碎点
 function disarm(p, w, h, kind, solid, er) {

@@ -8,8 +8,11 @@ def _or(a, b):
 import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 import arts
+import gender
+import mazes
 import sheet
 import weapons
+from mazes import maze_of
 from species import ALL as SPECIES
 from parser import MISSIONS, SLOT_CN, TIERS, WEATHER_CN
 from veil import GLYPH, INSIDE, MONEY as COINS, TALK
@@ -33,7 +36,7 @@ KINDS = {'finger', 'palm', 'fist', 'claw', 'leg', 'blade', 'sword', 'staff', 'sp
 STYLES = _or(_or(KINDS, {a['style'] for a in arts.ARTS}), {'lockfinger', 'swordqi', 'firepalm', 'grapple', 'dual', 'lotus', 'bloodblade', 'bloodmist', 'dash', 'flystaff'})
 LOOKS = {'monk', 'taoist', 'soldier', 'beggar', 'elder', 'child', 'merchant', 'lady', 'fighter', 'horse', 'beast', 'snake', 'bird'}
 ROOM_STYLES = _or(_or({a[1] for a in AREAS.values()}, {k for k, _ in STYLE_HINT}), {'jiangnan'})
-AREA_NAMES = _or({a[0] for a in AREAS.values()}, {'未知区域'})
+AREA_NAMES = {a[0] for a in AREAS.values()}
 TIER = {n: t for _, n, t in reversed(TIERS)}
 TIER_TEXT = {t for _, _, t in TIERS}
 INNER = {'龙象功', '降妖伏魔咒', '小无相功', '北冥神功', '真气流转'}
@@ -44,6 +47,7 @@ UNITS = set('件枚两锭张文把柄套顶双副块颗粒本册卷只个株朵�
 MONEY = re.compile('白银|黄金|铜钱|银票|金票')
 ROW = re.compile('^[\\u4e00-\\u9fff]{0,8}$')
 VALUE = re.compile('^(?:[+-]?\\d+(?:\\.\\d+)?%? ?(?:\\([+-]?\\d+(?:\\.\\d+)?%?(?:,[+-]?\\d+(?:\\.\\d+)?%?)*\\))?)?$')
+HUES = set(range(1, 8))
 LOAD = re.compile('^[零一二两三四五六七八九十百千万斤钱]{1,16}$')
 SECTS = '武当 全真 华山 峨嵋 峨眉 古墓 灵鹫 丐帮 明教 日月 铁掌 白驼 星宿 神龙 少林 昆仑 铁剑门 云龙门 朝廷 逍遥 桃花 慕容 燕子坞 大理 密宗 血刀'.split()
 ARM = {'sword', 'blade', 'staff', 'spear', 'whip', 'wheel', 'music', 'bow', 'hammer', 'axe', 'hook', 'dart'}
@@ -72,7 +76,7 @@ def kin(x):
     return one(x, SPECIES) or ('unknown' if x else '')
 
 def merge(s, t, d):
-    if t in ('conn', 'hero', 'vitals', 'room', 'equip', 'time', 'sky', 'mission', 'sheet', 'today', 'party'):
+    if t in ('conn', 'hero', 'vitals', 'room', 'equip', 'cards', 'time', 'sky', 'mission', 'sheet', 'today', 'party', 'maze'):
         s[t] = d
     if t == 'room':
         s['people'] = []
@@ -118,6 +122,7 @@ class Cleaner:
         self.no, self.account, self.world = (no, account and account.lower(), world)
         self.default = {'name': name if name and CJK.match(name) else '角色' + (SEATS[no - 1] if no <= len(SEATS) else str(no)), 'sect': sect, 'gender': gender}
         self.places = Shape() if getattr(world, 'blank', False) else _or({r['name'] for r in world.rooms.values()}, PLACES)
+        self.names = Shape()
         self.npcs = Shape() if getattr(world, 'blank', False) else {n for r in world.rooms.values() for n in r['npcs']}
         self.moves = MOVES if MORE else Shape()
         self.ids, self.n, self.feed = ({}, 0, [])
@@ -129,6 +134,10 @@ class Cleaner:
 
     def move(self, name):
         return name if isinstance(name, str) and KNACK.match(name) else one(name, arts.LEARNED['names']) or one(name, self.moves)
+
+    def guard(self, d):
+        n = d.get('result') == 'parry' and self.move(d.get('name'))
+        return {'name': n} if n else {}
 
     def pid(self, p):
         k = p.get('id') or p.get('name')
@@ -152,7 +161,14 @@ class Cleaner:
         if not NAME.match(n) or (ident and p.get('npc') and (not title) and (not p.get('species')) and (n not in self.npcs)):
             return None
         look = one(p.get('look'), LOOKS) or 'fighter'
-        return {'id': self.pid(p), 'name': n, 'npc': bool(p.get('npc')), 'look': look, 'species': kin(p.get('species')), 'state': one(p.get('state'), {'fight', 'offline', 'idle', 'faint'}), 'weapon': self.held(p.get('weapon')), 'worn': self.worn(p.get('worn')), 'title': self.sect(title)}
+        return _or({'id': self.pid(p), 'name': n, 'npc': bool(p.get('npc')), 'look': look, 'species': kin(p.get('species')), 'state': one(p.get('state'), {'fight', 'offline', 'idle', 'faint'}), 'weapon': self.held(p.get('weapon')), 'worn': self.worn(p.get('worn')), 'title': self.sect(title)}, self.face(p.get('face')))
+
+    @staticmethod
+    def face(f):
+        f = f if isinstance(f, dict) else {}
+        y = f.get('years')
+        o = _or(gender.look(f) or {}, {'years': y} if type(y) is int and 0 < y < 1000 else {})
+        return {'face': o} if o else {}
 
     @staticmethod
     def worn(w):
@@ -170,7 +186,7 @@ class Cleaner:
         n = h.get('name')
         self._name = n if isinstance(n, str) and CJK.match(n) else None
         s, g = (h.get('sect'), h.get('gender'))
-        return {'name': self.name, 'sect': s if isinstance(s, str) and CJK.match(s) else self.default['sect'], 'gender': one(g, {'男性', '女性'}) or self.default['gender'], 'level': num(h.get('level')), **{k: num(h.get(k)) for k in ('attack', 'defense', 'armor', 'weaponDamage')}}
+        return {'name': self.name, 'sect': s if isinstance(s, str) and CJK.match(s) else self.default['sect'], 'gender': one(g, {'男性', '女性'}) or self.default['gender'], 'level': num(h.get('level')), **{k: num(h.get(k)) for k in ('attack', 'defense', 'armor', 'weaponDamage')}, **self.face(h.get('face'))}
 
     def vitals(self, v):
         v = v or {}
@@ -184,6 +200,10 @@ class Cleaner:
         a = AREAS.get(r['area'])
         return {'id': i, 'name': r['name'], 'area': a[0] if a else ''}
 
+    def off_map(self, p):
+        n = one((p or {}).get('name'), self.names)
+        return {'id': None, 'name': n, 'area': maze_of(n) or one(p.get('area'), AREA_NAMES) or ''} if n else None
+
     def exits(self, l):
         return [{'dir': e['dir'], 'dirName': DIR_CN[e['dir']], 'to': e['to'] if e.get('to') in self.world.rooms else None, 'name': one(e.get('name'), self.places) or '', 'type': e['type'] if re.fullmatch('[a-z]{2,12}', e.get('type') or '') else 'road', 'indoor': bool(e.get('indoor'))} for e in l or [] if e.get('dir') in DIR_CN]
 
@@ -193,13 +213,20 @@ class Cleaner:
         via = r.get('via')
         src = self.world.view(i) if i in self.world.rooms else r
         area = src.get('area') if src.get('area') in AREAS else None
-        return {'id': i if i in self.world.rooms else None, 'name': one(src.get('name'), self.places) or '无名之地', 'area': area, 'areaName': one(src.get('areaName'), AREA_NAMES) or '', 'style': one(src.get('style'), ROOM_STYLES) or 'north', 'type': src['type'] if re.fullmatch('[a-z]{2,12}', src.get('type') or '') else 'road', 'indoor': bool(src.get('indoor')), 'exits': self.exits(src.get('exits')), 'via': via if via in DIR_CN or via == 'fly' else None, 'moved': bool(r.get('moved'))}
+        return {'id': i if i in self.world.rooms else None, 'name': one(src.get('name'), self.places if i in self.world.rooms else self.names) or '', 'maze': None if i in self.world.rooms else maze_of(src.get('name')), 'area': area, 'areaName': one(src.get('areaName'), AREA_NAMES) or '', 'style': one(src.get('style'), ROOM_STYLES) or 'north', 'type': src['type'] if re.fullmatch('[a-z]{2,12}', src.get('type') or '') else 'road', 'indoor': bool(src.get('indoor')), 'exits': self.exits(src.get('exits')), 'via': via if via in DIR_CN or via == 'fly' else None, 'moved': bool(r.get('moved'))}
+
+    @staticmethod
+    def maze(m):
+        n = one((m or {}).get('name'), mazes.NAMES)
+        v = mazes.view_ok(m.get('map')) if n else None
+        at = mazes.cell(m.get('at')) if v else None
+        return {'name': n, **{k: num(m.get(k)) for k in ('floor', 'grade', 'steps', 'kills', 'since')}, 'at': list(at) if at and max(at) < v['w'] else None, 'map': v} if n else None
 
     def item(self, x):
         n = x.get('name')
         if not isinstance(n, str) or not ITEM.match(n) or MONEY.search(n):
             return None
-        return {'name': n, 'n': num(x.get('n')) or 1, 'unit': one(x.get('unit'), UNITS), 'cat': one(x.get('cat'), CATS), 'kind': one(x.get('kind'), WEAR), 'slot': one(x.get('slot'), SLOT_CN)}
+        return _or({'name': n, 'n': num(x.get('n')) or 1, 'unit': one(x.get('unit'), UNITS), 'cat': one(x.get('cat'), CATS), 'kind': one(x.get('kind'), WEAR), 'slot': one(x.get('slot'), SLOT_CN)}, {'q': x['q']} if x.get('q') in HUES else {})
 
     def equip(self, e):
         e = e or {}
@@ -209,6 +236,11 @@ class Cleaner:
         worn, bag = (items(e.get('worn')), items(e.get('bag')))
         have = {x['name'] for x in w + worn + bag}
         return {'known': bool(e.get('known')), 'weapon': w[0] if w else None, 'worn': worn, 'bag': bag, 'stats': {n: self.rows(r) for n, r in (e.get('stats') or {}).items() if n in have}, 'load': {'text': load['text'], 'pct': num(load.get('pct'))} if LOAD.match(load.get('text') or '') else None}
+
+    def cards(self, l, e):
+        e = e or {}
+        have = {x.get('name') for x in [e.get('weapon') or {}, *(e.get('worn') or []), *(e.get('bag') or [])]}
+        return [{'name': c['name'], 'q': c['q'] if c.get('q') in HUES else None, 'rows': self.rows(c.get('rows'))} for c in l or [] if c.get('name') in have and ITEM.match(c['name'])]
 
     @staticmethod
     def rows(l):
@@ -255,7 +287,7 @@ class Cleaner:
                 j = m.get('job') or {}
                 i = one(j.get('id'), MISSIONS)
                 t = j.get('target')
-                x = _or(x, {'online': bool(m.get('online')), 'place': self.place((m.get('place') or {}).get('id')), 'foe': self.foe(m['foe']) if m.get('foe') else None, 'job': {'id': i, 'name': MISSIONS[i], 'target': t if isinstance(t, str) and NAME.match(t) else None} if i else {'id': 'other', 'name': '忙别的事', 'target': None} if j.get('id') and MISSIONS else None})
+                x = _or(x, {'online': bool(m.get('online')), 'place': self.place((m.get('place') or {}).get('id')) or self.off_map(m.get('place')), 'foe': self.foe(m['foe']) if m.get('foe') else None, 'job': {'id': i, 'name': MISSIONS[i], 'target': t if isinstance(t, str) and NAME.match(t) else None} if i else {'id': 'other', 'name': '忙别的事', 'target': None} if j.get('id') and MISSIONS else None})
             l.append(x)
         t = p.get('tt') if isinstance(p.get('tt'), dict) else {}
         i, n = (one((t.get('next') or {}).get('id'), MISSIONS), num(t.get('nth')))
@@ -301,7 +333,7 @@ class Cleaner:
         i = whom(s, {'name': n})
         tier = e.get('tier') if e.get('tier') in TIER else None
         p = self.person(s['people'][i]) if i is not None else None
-        return {'id': p and p['id'], 'name': self.foe(n), 'npc': p['npc'] if p else True, 'look': one(e.get('look'), LOOKS) or 'fighter', 'species': kin(e.get('species')), 'weapon': self.held(e.get('weapon')), 'tier': tier, 'tierText': one(e.get('tierText'), TIER_TEXT) if tier is not None else None}
+        return _or({'id': p and p['id'], 'name': self.foe(n), 'npc': p['npc'] if p else True, 'look': one(e.get('look'), LOOKS) or 'fighter', 'species': kin(e.get('species')), 'weapon': self.held(e.get('weapon')), 'tier': tier, 'tierText': one(e.get('tierText'), TIER_TEXT) if tier is not None else None}, self.face(e.get('face')))
 
     def online(self, s):
         return {'online': s.get('linked') is not False and (s.get('conn') or {}).get('state') == 'online'}
@@ -309,12 +341,13 @@ class Cleaner:
     def snapshot(self, s, now):
         h = self.hero(s.get('hero'))
         c = s.get('combat')
-        return {'no': self.no, 'hero': h, 'conn': self.online(s), 'vitals': self.vitals(s.get('vitals')), 'room': self.room(s.get('room')), 'people': [q for q in map(self.person, s.get('people') or []) if q], 'equip': self.equip(s.get('equip')), 'time': self.time(s.get('time'), now), 'sky': self.sky(s.get('sky')), 'mission': self.mission(s.get('mission')), 'sheet': self.sheet(s.get('sheet')), 'today': self.today(s.get('today')), 'party': self.party(s.get('party')), 'posture': one(s.get('posture'), POSTURES) or 'stand', 'combat': {'enemy': self.enemy(c['enemy'], s), 'dealt': num(c.get('dealt')) or 0, 'taken': num(c.get('taken')) or 0} if c else None, 'feed': list(self.feed), 'effects': [_or(q, {'secs': round(e['until'] - now, 1)}) for e in s.get('effects') or [] if e['until'] > now for q in [self.effect(e)] if q]}
+        return {'no': self.no, 'hero': h, 'conn': self.online(s), 'vitals': self.vitals(s.get('vitals')), 'room': self.room(s.get('room')), 'people': [q for q in map(self.person, s.get('people') or []) if q], 'equip': self.equip(s.get('equip')), 'cards': self.cards(s.get('cards'), s.get('equip')), 'time': self.time(s.get('time'), now), 'sky': self.sky(s.get('sky')), 'mission': self.mission(s.get('mission')), 'sheet': self.sheet(s.get('sheet')), 'today': self.today(s.get('today')), 'party': self.party(s.get('party')), 'maze': self.maze(s.get('maze')), 'posture': one(s.get('posture'), POSTURES) or 'stand', 'combat': {'enemy': self.enemy(c['enemy'], s), 'dealt': num(c.get('dealt')) or 0, 'taken': num(c.get('taken')) or 0} if c else None, 'feed': list(self.feed), 'effects': [_or(q, {'secs': round(e['until'] - now, 1)}) for e in s.get('effects') or [] if e['until'] > now for q in [self.effect(e)] if q]}
 
     def event(self, s, t, d, now):
         i = whom(s, d) if t == 'person.leave' else None
         gone = self.person(s['people'][i]) if i is not None else None
         fighting, foe = (s.get('combat'), (s.get('combat') or {}).get('enemy', {}).get('name'))
+        had = self.cards(s.get('cards'), s.get('equip')) if t == 'equip' else None
         job = (s.get('mission') or {}).get('id')
         merge(s, t, d)
         out = []
@@ -322,7 +355,9 @@ class Cleaner:
             out.append(('conn', self.online(s)))
         elif t == 'hero':
             out.append((t, self.hero(d)))
-        elif t in ('vitals', 'room', 'equip', 'sky', 'mission', 'sheet', 'today', 'party'):
+        elif t == 'cards':
+            out.append((t, self.cards(d, s.get('equip'))))
+        elif t in ('vitals', 'room', 'equip', 'sky', 'mission', 'sheet', 'today', 'party', 'maze'):
             out.append((t, getattr(self, t)(d)))
         elif t == 'time':
             out.append((t, self.time(d, now)))
@@ -362,7 +397,7 @@ class Cleaner:
                 m = {'by': 'me' if me else 'enemy', 'actor': self.name if me else self.foe(d.get('actor') if d.get('other') else foe), 'name': self.move(d.get('name')), 'kind': one(d.get('kind'), KINDS) or 'melee', 'style': one(d.get('style'), STYLES), 'art': one(d.get('art'), ART_IDS)}
                 out.append((t, _or(m, {k: True for k in ('ult', 'follow', 'multi', 'chain', 'thrown', 'other', 'auto') if d.get(k)})))
             elif t == 'combat.result':
-                out.append((t, {'on': self.side(d.get('on')), 'result': one(d.get('result'), {'hit', 'dodge', 'parry', 'control'})}))
+                out.append((t, _or({'on': self.side(d.get('on')), 'result': one(d.get('result'), {'hit', 'dodge', 'parry', 'control'})}, self.guard(d))))
             elif t == 'combat.damage':
                 out.append((t, _or({'on': self.side(d.get('on')), 'amount': num(d.get('amount')), 'crit': bool(d.get('crit'))}, {'other': self.foe(d['other'])} if d.get('other') else {})))
             elif t == 'combat.heal':
@@ -373,6 +408,10 @@ class Cleaner:
             out += self.aside(t, d)
         elif t in ('faint', 'death') and d.get('who') == 'me':
             out.append((t, {'who': 'me'}))
+        if t == 'equip':
+            has = self.cards(s.get('cards'), s.get('equip'))
+            if has != had:
+                out.append(('cards', has))
         w = self.words(t, d, foe, job)
         if w:
             self.feed = [*self.feed, w][-6:]
@@ -391,7 +430,7 @@ class Cleaner:
         on = {'on': who(d.get('on'), team), 'team': team}
         by = {'by': who(d.get('by'), no[team])}
         if t == 'side.result':
-            return [(t, _or(_or(by, on), {'result': one(d.get('result'), {'hit', 'dodge', 'parry', 'control'})}))]
+            return [(t, _or(_or(_or(by, on), {'result': one(d.get('result'), {'hit', 'dodge', 'parry', 'control'})}), self.guard(d)))]
         if t == 'side.damage':
             return [(t, _or(_or(by, on), {'amount': num(d.get('amount')), 'crit': bool(d.get('crit'))}))]
         if t == 'side.inner':

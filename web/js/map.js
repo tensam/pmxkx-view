@@ -29,7 +29,7 @@ function rooms(c, w, h, area, ox, oy, k, here, trail, names) {
 }
 export function mini(cv, here, trail) {
   const [c, w, h] = fit(cv), r = byId && byId.get(here);
-  if (!r) { c.fillStyle = '#4c6067'; c.font = `12px ${PX}`; c.textAlign = 'center'; c.fillText('还没认出位置', w / 2, h / 2 + 5); c.setTransform(1, 0, 0, 1, 0, 0); return; }
+  if (!r) { c.fillStyle = '#4c6067'; c.font = `12px ${PX}`; c.textAlign = 'center'; c.fillText('这里不在地图上', w / 2, h / 2 + 5); c.setTransform(1, 0, 0, 1, 0, 0); return; }
   rooms(c, w, h, r[2], r[3], r[4], 25, here, trail, 0);
 }
 

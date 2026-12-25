@@ -14,6 +14,7 @@ const JOB = /^(mission_|tiaozhan|maze|jump_tower|xkd_)/;
 // 该写什么：head 在做的事，done 今日次数，goal 目标和去处，hand 手里的单子，wait 在等什么
 export function jobOf(s, online, now) {
   if (!online) return { idle: '不在线' };
+  if (s.maze) { const z = s.maze; return { head: '下迷宫', done: z.grade ? `${z.name} ${z.grade} 级` : z.name, goal: [z.floor && `第 ${z.floor} 层`, z.steps ? `走了 ${z.steps} 步` : '', z.kills ? `打了 ${z.kills} 个` : ''].filter(Boolean).join('　'), wait: waiting(s, now) }; }      // 人在迷宫里，手里那张单子先放着
   const m = s.mission && s.mission.id ? s.mission : null, w = waiting(s, now), job = m && JOB.test(m.id);
   const l = s.today && s.today.open || [];
   if (job) {

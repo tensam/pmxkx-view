@@ -3,7 +3,8 @@ import { rng, hash, light, dark, clamp } from './ink.js';
 import { frame, count, fps, flat, mul, over } from './assets.js';
 import { wear } from './outfit.js';
 import { holding } from './arms.js';
-import { FAMOUS, SECT, LOOKS, clothHue, outfitOf, colorOf, GEAR } from './gear.js';
+import { ageOf, faceOf, put } from './looks.js';
+import { FAMOUS, SECT, LOOKS, clayOf, clothHue, outfitOf, colorOf, GEAR } from './gear.js';
 
 // 门派 → 空着手、又没见过兵器时用哪套身体 [男, 女]。衣服在 gear.js
 const SECTS = [[/密宗|血刀|少林/, 'monk', 'twinblade'], [/逍遥|桃花|慕容|大理|段/, 'fanscholar', 'heroine'], [/丐/, 'staffbeggar', 'heroine'], [/明教|日月|铁掌|白驼/, 'saber', 'twinblade'], [/星宿|神龙|朝廷|官/, 'spearman', 'twinblade'], [/古墓|灵鹫/, 'swordsman', 'twinblade']];
@@ -26,7 +27,7 @@ export const SPECIES = {
   fish: ['fish', null, 1, BITE], crab: ['crab', null, 1, CLAW], toad: ['toad', null, .8, VENOM], bee: ['bee', null, 1, VENOM], beewhite: ['bee', [1.15, 1.25, 1.7], 1, VENOM], beered: ['bee', [1.3, .6, .5], 1.2, VENOM], spider: ['spider', null, 1, VENOM], scorpion: ['scorpion', null, 1, VENOM], centipede: ['centipede', null, 1, VENOM], sandworm: ['sandworm', null, 1, VENOM], bat: ['bat', null, 1, CLAW],
   // 精怪和木石人：不是动物，出招照武功类别走
   foxdemon: ['foxdemon', null, .8], golem: ['golem'], bronze: ['golem', [1.35, 1.05, .6]], dummy: ['golem', [1.2, .85, .55], .85], rubber: ['golem', [1.3, .75, .75], .85], treant: ['treant'], elf: ['treant', [.95, 1.15, .85], .8], jiangshi: ['jiangshi'], skeleton: ['skeleton'], ghost: ['ghost'], waterghost: ['waterghost'], foxfire: ['foxfire'], paperdoll: ['paperdoll'], peachspirit: ['peachspirit'], swordspirit: ['swordspirit'],
-  unknown: ['unknown', null, 1, BITE],   // 认不出的：一团看不清的影子，不当人画
+  unknown: ['unknown', null, 1, BITE],   // 认不出的：一小团暗影，不当人画，也不画问号；名字总写着（stage.js 的 shown）
 };
 
 const sheetOf = (kind, sect, female) => { const row = SECTS.find(r => r[0].test(sect || '')), k = Object.hasOwn(BY_WEAPON, kind || '') && BY_WEAPON[kind], q = female ? 1 : 0; return row && row[1] === 'monk' && !q && (!k || kind === 'staff') ? 'monk' : k ? k[q] : row ? row[q + 1] : ['swordsman', 'heroine'][q]; };
@@ -35,37 +36,50 @@ const PLAIN = { monk: { body: '#b98a4a', trim: '#e0c080', sleeve: false } };
 // 空着手用的身体：这五套把兵器抹掉后最干净，其余身体的刀剑抹不净
 const EMPTY = { monk: 'monk', fanscholar: 'fanscholar', staffbeggar: 'staffbeggar', heroine: 'heroine', twinblade: 'heroine', saber: 'swordsman', spearman: 'swordsman', archer: 'swordsman', swordsman: 'swordsman' };
 const armsOf = n => n ? Object.hasOwn(GEAR, n) ? GEAR[n].c : colorOf(n, null) : null;
-// 主角：按身上真实的装备穿。last 是上一把拿过的兵器，刚放下时先不换身体，免得来回跳；确实空着手就把画上的兵器抹掉
+// 主角：按身上真实的装备穿，头脸是他自己的（looks.js）。last 是上一把拿过的兵器，刚放下时先不换身体，免得来回跳；确实空着手就把画上的兵器抹掉
 export function heroDress(hero, eq, last) {
-  const h = hero || {}, w = eq && eq.weapon || last, female = /女/.test(h.gender || ''), base = SECT.find(r => r[0].test(h.sect || '')), list = eq && eq.worn || [], o = outfitOf(list, base ? base[1] : { body: '#5f7fa8', trim: '#c8d4e4' });
-  const arms = armsOf(w && w.name); if (arms) o.arms = arms; if (list.some(x => x.slot === 'armor')) o.sleeve = true;
-  const bare = !!(eq && eq.known && !w), sheet = sheetOf(w && w.kind, h.sect, female); if (bare) o.bare = true;
-  return dressed(bare ? EMPTY[sheet] || (female ? 'heroine' : 'swordsman') : sheet, o, { look: 'hero', weapon: w && w.kind || null, bare });
+  const h = hero || {}, w = eq && eq.weapon || last, said = /女/.test(h.gender || '') ? 'f' : /男/.test(h.gender || '') ? 'm' : null, F = faceOf(h.name, { ...(said && { gender: said }), ...h.face }, h.sect), female = F.gender === 'f';
+  const base = SECT.find(r => r[0].test(h.sect || '')), list = eq && eq.worn || [], { hat, ...own } = base ? base[1] : { body: '#5f7fa8', trim: '#c8d4e4' }, o = outfitOf(list, own), dressy = list.some(x => x.slot === 'armor' || x.slot === 'cloth');
+  const arms = armsOf(w && w.name); if (arms) o.arms = arms; if (list.some(x => x.slot === 'armor')) o.sleeve = true; put(o, F, dressy);
+  const bare = !!(eq && eq.known && !w), q = { look: 'hero', weapon: w && w.kind || null, bare }; if (bare) o.bare = true;
+  // 素材里拿杖、枪、弓的都是男子：女子拿这些，用女侠的身子另画一把
+  if (female) { const g = !bare && holding(w, true), body = !g || g.body === 'archer' ? 'heroine' : g.body; if (g && g.prop) o.prop = g.prop; return dressed(body, o, q); }
+  let sheet = sheetOf(w && w.kind, h.sect, false); if (sheet === 'monk' && F.hair !== 'bald') sheet = bare ? 'swordsman' : 'staffbeggar';   // 僧人的身子只给光头的用
+  return dressed(bare ? EMPTY[sheet] || 'swordsman' : sheet, o, q);
 }
-const dressed = (sheet, outfit, o) => ({ sheet: 'hero/' + sheet, paint: outfit ? wear(outfit) : null, outfit, legs: outfit ? outfit.skirt === 'long' ? outfit.body : outfit.legs || null : null, scale: 1, human: true, ...o });
+const dressed = (sheet, outfit, o) => ({ sheet: 'hero/' + sheet, paint: outfit ? wear(outfit) : null, outfit, legs: outfit ? outfit.skirt === 'gown' ? outfit.under || outfit.trim : outfit.skirt === 'long' ? outfit.body : outfit.legs || null : null, scale: 1, human: true, ...o });
 const beast = (sheet, m, scale, o) => ({ sheet: 'mob/' + sheet, paint: m ? mul(...m) : null, scale: scale || 1, mob: true, ...o });
 export function npcDress(p) {
-  const n = p.name || '', s = hash(n || p.id || ''), r = rng(s), look = p.look || 'fighter', known = Object.values(p.worn || {}).some(Boolean), arm = p.weapon || null, o = { look, seed: s, weapon: arm && arm.kind || null };   // 穿着衣服的一定是人
+  const n = p.name || '', s = hash(n || p.id || ''), r = rng(s), look = p.look || 'fighter', clay = clayOf(n), face = p.face || {}, known = !!clay || Object.values(p.worn || {}).some(Boolean), arm = p.weapon || null, o = { look, seed: s, weapon: arm && arm.kind || null };   // 穿着衣服的一定是人
   if (p.species && !known) { const k = Object.hasOwn(SPECIES, p.species) ? p.species : 'unknown', [q, m, z, bite] = SPECIES[k]; return beast(q, m, z, { look, seed: s, species: k, bite: bite || null }); }
   // 当面见过他换装的，按真穿的画；名人有自己的样子；其余按门派、身份从几套里挑，同一个名字每次一样（抽签的次序和有没有兵器无关，换兵器不换衣服）
   const worn = Object.entries(p.worn || {}).filter(e => e[1]).map(([slot, name]) => ({ slot, name })), hue = clothHue(n), any = l => ({ ...r.pick(l) });
   // 兵器跟着文字走：知道拿什么就换成那一样；不知道就空着手，不替他编一件
-  const dress = (sheet, f, q) => {
-    const female = /^(heroine|twinblade)$/.test(sheet), h = holding(arm, female), keep = h && !h.prop && arm.kind === 'staff' && sheet === 'monk', body = keep ? 'monk' : h ? h.body : EMPTY[sheet] || 'swordsman', fit = outfitOf(worn, hue ? { ...f, body: hue } : f || PLAIN[sheet] || PLAIN.monk);
+  const dress = (sheet, f, q, F) => {
+    const female = F ? F.gender === 'f' : /^(heroine|twinblade)$/.test(sheet), h = holding(arm, female), keep = h && !h.prop && arm.kind === 'staff' && sheet === 'monk', body = keep ? 'monk' : h ? h.body : EMPTY[sheet] || 'swordsman', fit = outfitOf(worn, hue ? { ...f, body: hue } : f || PLAIN[sheet] || PLAIN.monk);
     if (!h) { fit.bare = true; delete fit.arms; } else { fit.arms = armsOf(arm.name) || (arm.name && /[钢铁]/.test(arm.name) ? '#9aa4b2' : arm.kind === 'staff' ? /竹/.test(arm.name || '') ? '#4f9a5a' : '#8a6242' : null); if (!fit.arms) delete fit.arms; if (h.prop) fit.prop = h.prop; }
+    if (F) put(fit, F, worn.some(x => x.slot === 'armor' || x.slot === 'cloth'));
     return dressed(body, fit, { ...(q || o), bare: !h });
   };
-  const star = FAMOUS.find(f => f[0].test(n)); if (star && p.npc !== false) return dress(star[1], star[2], { ...o, scale: star[3] || 1 });
-  const sect = SECT.find(q => q[0].test(p.title || '')), sf = sect && look !== 'child' ? sect[1] : null, kin = l => sf && r.chance(.7) ? { ...sf } : any(l), hair = r.pick([null, null, '#4a3a2e', '#3a3f4a']), man = f => (hair && !f.hair ? f.hair = hair : 0, !f.beard && r.chance(.22) ? f.beard = { c: '#2e2826' } : 0, f);
+  if (clay) { const d = dress('spearman', { ...clay[0] }, { ...o, scale: clay[1], clay: true }); if (d.outfit.arms) { d.outfit.arms = '#6f9080'; d.paint = wear(d.outfit); } return d; }      // 陶俑：铜绿的兵器
+  const star = FAMOUS.find(f => f[0].test(n)); if (star && p.npc !== false) return dress(star[1], star[2], { ...o, scale: star[3] || 1 }, star[4] && faceOf(n, { gender: 'f', ...star[4] }));
+  const sect = SECT.find(q => q[0].test(p.title || '')), sf = sect && look !== 'child' ? sect[1] : null, kin = l => sf && r.chance(.7) ? { ...sf } : any(l), hair = r.pick([null, null, '#4a3a2e', '#3a3f4a']), man = f => (hair && !f.hair ? f.hair = hair : 0, face.gender === 'm' && !f.beard && r.chance(.22) ? f.beard = { c: '#2e2826' } : 0, f);
+  // 女子：尼姑、道姑、婆婆、中年、年轻、少女各有各的样子
+  if (face.gender === 'f' || look === 'lady' && face.gender !== 'm') {
+    const nun = look === 'monk', age = face.age || ageOf(face.years) || (look === 'child' ? 'teen' : look === 'elder' ? 'old' : 'young'), F = faceOf(n, { ...(nun && { hair: 'cap' }), ...(look === 'taoist' && { hair: 'bun' }), ...face, gender: 'f', age });
+    const f = nun ? any(LOOKS.nun) : look === 'taoist' ? any(LOOKS.priestess) : age === 'old' ? any(LOOKS.granny) : age === 'middle' ? kin(LOOKS.matron) : age === 'teen' ? any(LOOKS.girl) : kin(LOOKS.lady); if (f.hat && f.hat.k !== 'pin') delete f.hat; if (nun) delete f.hat;
+    return dress('heroine', f, { ...o, scale: look === 'child' ? .8 : 1 }, F);
+  }
+  // 别的玩家：和我们的角色一样，头脸按名字固定
+  if (p.npc === false && look !== 'monk') { const { hat, ...f } = kin(look === 'taoist' ? LOOKS.taoist : LOOKS.fighter); return dress('swordsman', f, o, faceOf(n, face, p.title)); }
   switch (look) {
     case 'monk': return dress('monk', r.pick([null, { body: '#8f7d5c', trim: '#c9b384', sleeve: false }, { body: '#a5502f', trim: '#e8b440', skirt: 'long', sleeve: false }, { body: '#7a7486', trim: '#c0bccc', skirt: 'long', sleeve: true }]));
     case 'taoist': return dress('swordsman', man(kin(LOOKS.taoist)));
     case 'soldier': r.chance(.85); return dress('spearman', any(LOOKS.soldier));
     case 'beggar': return dress('staffbeggar', any(LOOKS.beggar));
     case 'elder': return dress(r.pick(['fanscholar', 'fanscholar', 'staffbeggar']), any(LOOKS.elder), { ...o, old: true });
-    case 'child': return dress(r.chance(.5) ? 'fanscholar' : 'heroine', any(LOOKS.child), { ...o, scale: .7 });
+    case 'child': return dress('fanscholar', any(LOOKS.child), { ...o, scale: .7 });
     case 'merchant': return dress('fanscholar', any(LOOKS.merchant));
-    case 'lady': return dress(r.chance(.6) ? 'heroine' : 'twinblade', kin(LOOKS.lady));
     default: r.pick([0]); return dress('swordsman', man(kin(LOOKS.fighter)));
   }
 }

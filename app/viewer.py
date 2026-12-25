@@ -61,12 +61,12 @@ class Char:
         self.live, self.seen = on, time.time()
         self.feed({'t': 'status', 'ts': time.time(), 'conn': 'online' if on else 'offline', 'mode': 'observe'})
 
-    def save(self): return {'id': self.id, 's': self.p.s, 'daily': self.p.daily, 'outfits': self.p.outfits, 'raw': list(self.raw), 'live': self.live, 'seen': self.seen}
+    def save(self): return {'id': self.id, 's': self.p.s, 'daily': self.p.daily, 'outfits': self.p.outfits, 'cards': self.p.cards.dump(), 'raw': list(self.raw), 'live': self.live, 'seen': self.seen}
 
     def back(self, d):
         """接回旧进程记着的画面。新版多出来的项目用默认值，旧版没有也不要紧。"""
         for k, v in d['s'].items(): self.p.s[k] = dict(self.p.s[k], **v) if isinstance(v, dict) and isinstance(self.p.s.get(k), dict) else v
-        self.p.daily = {k: tuple(v) for k, v in d.get('daily', {}).items()}; self.p.outfits = d.get('outfits', {}); self.raw.extend(d.get('raw', ())); self.live, self.seen = d['live'], d['seen']; return self
+        self.p.daily = {k: tuple(v) for k, v in d.get('daily', {}).items()}; self.p.outfits = d.get('outfits', {}); self.p.cards.back(d.get('cards')); self.p.s['cards'] = self.p.cards.view(); self.raw.extend(d.get('raw', ())); self.live, self.seen = d['live'], d['seen']; return self
 
     def busy(self): return bool(self.watch or self.pub and self.pub.viewers)
 
@@ -396,7 +396,16 @@ async def main():
         if time.monotonic() - rest > .03: await asyncio.sleep(0); rest = time.monotonic()     # 滚屏很猛时也让网页有机会
 
 
+def run(f):
+    """自己开一个循环：Python 3.14 起不再自动给，3.6 又没有 asyncio.run。"""
+    loop = asyncio.new_event_loop(); asyncio.set_event_loop(loop); loop.run_until_complete(f)
+
+
+async def check(): Web(Hub())        # 自检：循环开得起来，网页文件读得到
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--check']: sys.exit(run(check()))
     try: os.nice(5); resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
     except (OSError, ValueError): pass
-    asyncio.get_event_loop().run_until_complete(main())
+    run(main())

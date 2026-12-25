@@ -3,6 +3,7 @@
 场景类型由房名、描述、出口和区域推断；推断不出时按区域给通用场景，并标 generic=True。
 """
 import collections, functools, json, re
+from mazes import LOOK, maze_of
 FIELD = re.compile('\\{((?:[^{}]|\\{[^{}]*\\})*)\\}')
 DIRS = {'n': (0, -1), 's': (0, 1), 'e': (1, 0), 'w': (-1, 0), 'ne': (1, -1), 'nw': (-1, -1), 'se': (1, 1), 'sw': (-1, 1), 'nu': (0, -1), 'nd': (0, -1), 'su': (0, 1), 'sd': (0, 1), 'eu': (1, 0), 'ed': (1, 0), 'wu': (-1, 0), 'wd': (-1, 0), 'u': (0.45, -0.55), 'd': (-0.45, 0.55), 'enter': (0.55, -0.45), 'out': (-0.55, 0.45)}
 LONG = {'north': 'n', 'south': 's', 'east': 'e', 'west': 'w', 'northeast': 'ne', 'northwest': 'nw', 'southeast': 'se', 'southwest': 'sw', 'up': 'u', 'down': 'd', 'northup': 'nu', 'northdown': 'nd', 'southup': 'su', 'southdown': 'sd', 'eastup': 'eu', 'eastdown': 'ed', 'westup': 'wu', 'westdown': 'wd'}
@@ -123,13 +124,17 @@ class World:
         return {'id': rid, 'name': r['name'], 'desc': r['desc'], 'area': r['area'], 'areaName': a[0], 'style': a[1], 'type': r['type'], 'indoor': r['indoor'], 'generic': r['generic'], 'exits': self.exits(rid)}
 
     def unknown(self, name, exits, area='', desc=''):
-        t, ind, _ = classify(name, desc, area)
+        m = maze_of(name)
+        t, ind = LOOK[m] if m else classify(name, desc, area)[:2]
         if self.blank:
             self.by_name[name]
             a = ('', next((k for x in (name, desc) for k, r in STYLE_HINT if r.search(x) and (x is name or k != 'mountain')), 'jiangnan'))
         else:
-            a = AREAS.get(area, ('未知区域', 'north', 50, 50))
-        return {'id': None, 'name': name, 'desc': desc, 'area': area, 'areaName': a[0], 'style': a[1], 'type': t, 'indoor': ind, 'generic': True, 'exits': [{'dir': d, 'dirName': DIR_CN.get(d, d), 'to': None, 'name': '', 'type': 'road', 'indoor': False, 'area': area} for d in exits]}
+            a = AREAS.get(area, ('', 'north', 50, 50))
+        home = {self.rooms[i]['area'] for i in self.by_name.get(name, ())}
+        if not area and len(home) == 1:
+            a = AREAS.get(*home, a)
+        return {'id': None, 'name': name, 'desc': desc, 'maze': m, 'area': area, 'areaName': a[0], 'style': a[1], 'type': t, 'indoor': ind, 'generic': True, 'exits': [{'dir': d, 'dirName': DIR_CN.get(d, d), 'to': None, 'name': '', 'type': 'road', 'indoor': False, 'area': area} for d in exits]}
 
     def locate(self, name, exits=(), hint=None, area=None):
         """按房名和出口找房间编号；有 hint（推算位置）且名字对得上就用它。认不准返回 None。"""

@@ -16,6 +16,8 @@ import time as _time
 from collections import deque
 from species import VETTED, is_player, is_thing, species
 import arts
+import cards
+import gender
 import sheet
 import weapons
 from world import LONG, norm_dir
@@ -81,6 +83,11 @@ def category(name):
     if item_kind(name) in WEAPONS:
         return 'weapon'
     return 'med' if MED.search(name) else 'misc'
+GEMS = {'jewel', 'jade', 'amber', 'agate', 'crystal', 'grayjade'}
+
+def is_gear(name, iid=None):
+    """有属性可看的东西：兵器、防具、宝石。"""
+    return iid in GEMS or category(name) in ('weapon', 'armor')
 
 def item_kind(name):
     for k, r in ITEM_KINDS:
@@ -114,10 +121,10 @@ def look_of(name, title=''):
         for k, r in (('horse', '马|驴|骡|骆驼'), ('snake', '蛇|蟒'), ('bird', '鸟|鹰|雕|鹤|雀|鸡|鸭|鹅|乌鸦|燕|鸽|蜂|蝶'), ('beast', '.')):
             if re.search(r, name):
                 return k
-    for k, r in (('monk', '和尚|僧|喇嘛|头陀|禅师|大师|少林弟子|方丈|尼姑|师太|比丘|法王|罗汉|沙弥'), ('taoist', '道士|道长|真人|道童|全真|武当'), ('soldier', '官兵|宋兵|武将|士兵|侍卫|卫士|将军|亲兵|元兵|清兵|捕快|衙役|门卫|守军|都尉'), ('beggar', '丐|乞'), ('elder', '老者|老人|老头|老汉|婆|翁|老太'), ('child', '小孩|童|女孩|男孩'), ('merchant', '掌柜|老板|小二|商人|小贩|伙计|马夫|挑夫|店主|铁匠|裁缝|庄客|家丁|丫鬟|侍女'), ('lady', '姑娘|夫人|小姐|仙子|女子|少女|妇|娘$|女弟子|公主|王语嫣|小昭|黄蓉|小龙女|郡主|圣女')):
+    for k, r in (('monk', '和尚|僧|喇嘛|头陀|禅师|大师|少林弟子|方丈|尼姑|师太|神尼|比丘|法王|罗汉|沙弥'), ('taoist', '道士|道长|道姑|真人|道童|全真|武当'), ('soldier', '官兵|宋兵|武将|士兵|侍卫|卫士|将军|亲兵|元兵|清兵|捕快|衙役|门卫|守军|都尉'), ('beggar', '丐|乞'), ('elder', '老者|老人|老头|老汉|婆|翁|老太'), ('child', '小孩|童|女孩|男孩'), ('merchant', '掌柜|老板|小二|商人|小贩|伙计|马夫|挑夫|店主|铁匠|裁缝|庄客|家丁|丫鬟|侍女'), ('lady', '姑娘|夫人|小姐|仙子|女子|少女|妇|娘$|女弟子|公主|王语嫣|小昭|黄蓉|小龙女|郡主|圣女')):
         if re.search(r, s):
             return k
-    return 'fighter'
+    return 'monk' if re.match('(?:仪[和文清琳质]|灭绝|九难|定[逸闲静])$', name) else 'taoist' if name in ('孙不二', '李莫愁') else 'fighter'
 SHICHEN = '子丑寅卯辰巳午未申酉戌亥'
 PHASES = [(5 * 60, 'night'), (7 * 60, 'dawn'), (17 * 60, 'day'), (19 * 60, 'dusk'), (24 * 60 + 1, 'night')]
 PHASE_CN = {'night': '夜里', 'dawn': '清晨', 'day': '白天', 'dusk': '黄昏'}
@@ -134,6 +141,27 @@ def job_of(doing):
 DAILY_KEEP = 6 * 3600
 MOVES = _or(set(LONG), set(LONG.values()))
 CLOSE_COMBAT = 20
+
+def hues(raw, names):
+    """一行里几样东西的名字各是什么颜色（游戏的颜色 1-7，没上色是 None）。按先后找，同名的才不会混。"""
+    col, text, at = (None, '', [])
+    pos = 0
+    for m in [*SGR.finditer(raw), None]:
+        t = ANSI.sub('', raw[pos:m.start() if m else None])
+        text += t
+        at += [col] * len(t)
+        if not m:
+            break
+        pos = m.end()
+        k = [x for x in re.split('[;]', m[1]) if x]
+        c = next((int(x) - 30 for x in reversed(k) if re.match('^3[1-7]$', x)), None)
+        col = c if c or not k or '0' in k else col
+    out, i = ([], 0)
+    for n in names:
+        j = text.find(n + '(', i)
+        out.append(at[j] if j >= 0 else None)
+        i = j + len(n) if j >= 0 else i
+    return out
 
 def tinted(raw):
     """整句带颜色：带色的字占一半以上。只有兵器名带色的不算。"""
@@ -160,6 +188,7 @@ class Parser:
         self.block = None
         self.mode = None
         self.card = None
+        self.full = ''
         self.said = deque(maxlen=4)
         self.outfits = {}
         self.arms = {}
@@ -182,17 +211,29 @@ class Parser:
         self.run = None
         self.asked = {}
         self.feigned = 0
-        self.s = {'conn': {'state': 'offline', 'mode': 'observe', 'detail': '', 'want': False, 'loginFails': 0}, 'hero': {'id': None, 'name': None, 'title': None, 'sect': None, 'gender': None, 'level': None, 'exp': None, 'attack': None, 'defense': None, 'armor': None, 'potStored': None}, 'vitals': {'qi': None, 'jing': None, 'jingli': None, 'neili': None, 'food': None, 'water': None, 'pot': None, 'exp': None, 'tier': None, 'tierText': None}, 'posture': 'stand', 'room': None, 'people': [], 'items': [], 'equip': {'weapon': None, 'worn': [], 'bag': [], 'known': False, 'load': None, 'stats': {}}, 'combat': None, 'time': None, 'sky': {'phase': None, 'text': None, 'weather': None, 'weatherText': None, 'at': None}, 'mission': {'id': None, 'name': None, 'index': None, 'total': None, 'done': None, 'limit': None, 'target': None, 'place': None, 'double': None, 'robot': None, 'wait': None}, 'effects': [], 'skills': {}, 'enabled': {}, 'sheet': None, 'realm': None, 'support': None, 'log': []}
+        self.s = {'conn': {'state': 'offline', 'mode': 'observe', 'detail': '', 'want': False, 'loginFails': 0}, 'hero': {'id': None, 'name': None, 'title': None, 'sect': None, 'gender': None, 'level': None, 'exp': None, 'attack': None, 'defense': None, 'armor': None, 'potStored': None}, 'vitals': {'qi': None, 'jing': None, 'jingli': None, 'neili': None, 'food': None, 'water': None, 'pot': None, 'exp': None, 'tier': None, 'tierText': None}, 'posture': 'stand', 'room': None, 'people': [], 'items': [], 'equip': {'weapon': None, 'worn': [], 'bag': [], 'known': False, 'load': None}, 'combat': None, 'time': None, 'sky': {'phase': None, 'text': None, 'weather': None, 'weatherText': None, 'at': None}, 'mission': {'id': None, 'name': None, 'index': None, 'total': None, 'done': None, 'limit': None, 'target': None, 'place': None, 'double': None, 'robot': None, 'wait': None}, 'effects': [], 'skills': {}, 'enabled': {}, 'sheet': None, 'realm': None, 'support': None, 'log': []}
         self.sheet = sheet.Sheet()
         self.s['sheet'] = self.sheet.data
         self.sent_at = 0
         self.daily = {}
         self.realm_buf = None
+        self.cards = cards.Cards()
+        self.s['cards'] = []
+        self.faces = gender.Faces()
         self.out = []
 
     def reset(self):
         """重新连上执行层时从头重放流水，先回到空白状态。"""
+        c, f = (self.cards, self.faces)
         self.__init__(self.w, self.airport, self.clock)
+        self.faces = f
+        self.cards = c
+        c.rewind()
+        self.s['cards'] = c.view()
+
+    def show_cards(self):
+        self.s['cards'] = self.cards.view()
+        self.emit('cards', self.s['cards'])
 
     def emit(self, t, d):
         self.out.append((t, d))
@@ -242,6 +283,8 @@ class Parser:
             self.end_combat('timeout')
         if self.sheet.tick(self.now):
             self.new_sheet()
+        if self.card and self.now - self.card['at'] > 5:
+            self.close_card()
         return self.out
 
     def feed_line(self, e):
@@ -260,6 +303,7 @@ class Parser:
         text = ANSI.sub('', full).rstrip()
         body = PROMPT.sub('', text)
         self.tint = tinted(full)
+        self.full = full
         self.p_effect(body)
         if self.sheet.feed(body.strip(), self.now, self.s['hero']['sect']):
             self.new_sheet()
@@ -331,6 +375,8 @@ class Parser:
             return
         self.sent_at = self.now
         self.sheet.sent(c, self.now)
+        if self.cards.sent(c, self.now, self.s['hero']['id']):
+            self.show_cards()
         if c == 'jiasi':
             self.feigned = self.now
         for a in arts.ASKED:
@@ -450,7 +496,7 @@ class Parser:
         if is_item:
             return ('item', {'name': full, 'id': eid.lower(), 'kind': kind})
         state = 'fight' if '战斗中' in flags else 'offline' if '断线' in flags else 'idle' if '发呆' in flags else 'faint' if '昏迷' in flags else None
-        return ('person', _or({'name': name, 'id': eid.lower(), 'title': title, 'npc': npc or not is_player(title), 'look': look_of(name, title), 'species': self.kin(name, eid, title, kin), 'state': state, 'weapon': self.arms.get(name)}, {'worn': self.outfits[name]} if name in self.outfits else {}))
+        return ('person', _or(_or({'name': name, 'id': eid.lower(), 'title': title, 'npc': npc or not is_player(title), 'look': look_of(name, title), 'species': self.kin(name, eid, title, kin), 'state': state, 'weapon': self.arms.get(name)}, {'worn': self.outfits[name]} if name in self.outfits else {}), self.faced(name, eid, title, npc or not is_player(title))))
 
     def kin(self, name, ident='', title='', got=None):
         """这个对象是哪种动物，'' 是人。带英文 id 判过的记住：进场和开打的句子里只有名字。认不出的记进待补名单。"""
@@ -516,11 +562,30 @@ class Parser:
         if self.brief(t):
             return
         self.others_arm(t)
+        self.meet(t)
         for f in (self.p_realm, self.p_vitals, self.p_card, self.p_inv, self.p_score, self.p_combat, self.p_posture, self.p_people, self.p_gear, self.p_mission, self.p_time):
             if f(t, s):
                 return
         if self.sky(t):
             return
+
+    def faced(self, name, ident='', title='', npc=False):
+        f = self.faces.person(name, ident, title, npc)
+        return {'face': f} if f else {}
+
+    def meet(self, t):
+        """这行字写明了谁是男是女：记下，人就在眼前的马上换样子。"""
+        k = self.faces.read(t)
+        if k and self.reface():
+            self.emit('people', {'people': self.s['people'], 'items': self.s['items']})
+
+    def reface(self):
+        """眼前的人按最新的资料重认一遍，返回有没有变。"""
+        l = [_or({k: v for k, v in p.items() if k != 'face'}, self.faced(p['name'], p['id'], p['title'], p['npc'])) for p in self.s['people']]
+        if l == self.s['people']:
+            return False
+        self.s['people'] = l
+        return True
 
     def brief(self, t):
         """快速行走时游戏只给一行房名。"""
@@ -592,7 +657,7 @@ class Parser:
         m = self.INV_HEAD.match(t)
         if m:
             self.mode, self.inv_n = ('inv', 0)
-            self.inv = {'weapon': None, 'worn': [], 'bag': [], 'known': True, 'load': {'text': m[1], 'pct': int(m[2])} if m[1] else None, 'stats': self.s['equip'].get('stats') or {}}
+            self.inv = {'weapon': None, 'worn': [], 'bag': [], 'known': True, 'load': {'text': m[1], 'pct': int(m[2])} if m[1] else None}
             return True
         if self.mode != 'inv':
             return False
@@ -602,8 +667,9 @@ class Parser:
                 self.finish_inv()
             return False
         self.inv_n += len(items)
-        for m in items:
-            it = self.item(m[3], m[4].lower())
+        hue = hues(self.full, [m[3] for m in items])
+        for m, q in zip(items, hue):
+            it = _or(self.item(m[3], m[4].lower()), {'q': q})
             if m[2] == '→':
                 self.inv['weapon'] = _or(it, {'prefix': m[1]})
             elif m[1]:
@@ -621,11 +687,11 @@ class Parser:
         return _or(it, {'slot': slot, 'slotName': SLOT_CN.get(slot, prefix), 'look': next((k for k, r in LOOKS if re.search(r, it['name'])), 'plain')})
 
     def put_bag(self, eq, it):
-        """放进行囊；同名的叠成一格。"""
-        it = _or({k: it.get(k) for k in ('name', 'id', 'kind', 'cat', 'n')}, {'unit': it['unit']} if it.get('unit') else {})
+        """放进行囊；同名同色的叠成一格。"""
+        it = _or({k: it.get(k) for k in ('name', 'id', 'kind', 'cat', 'n', 'q')}, {'unit': it['unit']} if it.get('unit') else {})
         bag = eq['bag']
-        i = next((i for i, x in enumerate(bag) if x['name'] == it['name']), None)
-        eq['bag'] = bag + [it] if i is None else bag[:i] + [_or(bag[i], {'n': bag[i]['n'] + it['n'], 'id': bag[i]['id'] or it['id']})] + bag[i + 1:]
+        i = next((i for i, x in enumerate(bag) if x['name'] == it['name'] and (x.get('q') == it['q'] or None in (x.get('q'), it['q']))), None)
+        eq['bag'] = bag + [it] if i is None else bag[:i] + [_or(bag[i], {'n': bag[i]['n'] + it['n'], 'id': bag[i]['id'] or it['id'], 'q': bag[i].get('q') or it['q']})] + bag[i + 1:]
 
     def take_bag(self, eq, name):
         """从行囊取出一件；行囊里没记着就现做一件。"""
@@ -641,6 +707,8 @@ class Parser:
         self.mode = None
         if getattr(self, 'inv_dirty', False) and self.inv != self.s['equip']:
             self.set_equip(self.inv)
+        if self.inv_n and self.cards.inventory(self.inv, self.now):
+            self.show_cards()
         self.inv_dirty = False
 
     def set_equip(self, eq):
@@ -760,16 +828,16 @@ class Parser:
             self.arm(who, name)
         elif not (now and now['name']) and weapons.guess(kind, text):
             self.arm(who, None, kind)
-    CARD_HEAD = re.compile("^(\\S{2,12}?)\\([A-Za-z' _-]+\\)。$")
+    CARD_HEAD = re.compile("^(\\S{1,12}?)\\(([A-Za-z' _-]+)\\)。$")
     CARD_PART = re.compile('^★{3}[★\\w]+★{3}$')
     CARD_CELL = re.compile('【([^】]+)】\\s*[:：]\\s*([^【\\s]+(?:\\s*\\([^)]*\\))?)')
     CARD_PERK = re.compile('（已激活）【([^】]+)】$')
 
     def p_card(self, t, _):
         m = self.CARD_HEAD.match(t)
-        if m and category(m[1]) in ('weapon', 'armor'):
+        if m and (is_gear(m[1], m[2].lower()) or self.cards.wants(m[2], self.now)):
             self.close_card()
-            self.card = {'name': m[1], 'part': '', 'rows': [], 'at': self.now}
+            self.card = {'name': m[1], 'id': m[2], 'q': hues(self.full, [m[1]])[0], 'part': '', 'rows': [], 'at': self.now}
             return True
         c = self.card
         if not c:
@@ -781,6 +849,10 @@ class Parser:
         if m:
             c['part'] = t.replace('★', '')
             c['end'] = c['part'] == '飘渺侠客行'
+            return True
+        m = re.match('^★+([○●★]*○[○●★]*)★*$', t)
+        if m:
+            c['rows'].append(['', '镶孔', str(t.count('○'))])
             return True
         m = re.match('^勋章等级:(\\d+), 有效等级:(\\d+)', t)
         if m:
@@ -805,12 +877,8 @@ class Parser:
 
     def close_card(self):
         c, self.card = (self.card, None)
-        if not c or not c['rows']:
-            return
-        eq = self.s['equip']
-        st = eq.get('stats') or {}
-        if st.get(c['name']) != c['rows']:
-            self.set_equip(_or(eq, {'stats': _or(st, {c['name']: c['rows']})}))
+        if c and self.cards.put(c['id'], c['name'], c['q'], c['rows'], self.now):
+            self.show_cards()
     SCORE = [('name', '姓\\s*名：(\\S+)'), ('title', '头\\s*衔：【\\s*(.+?)\\s*】'), ('sect', '门\\s*派：(\\S+)'), ('gender', '性\\s*别：(\\S+)'), ('level', '级\\s*别：(\\S+)'), ('master', '授业恩师：(\\S+)'), ('attack', '战斗攻击：\\s*(\\d+)'), ('defense', '战斗防御：\\s*(\\d+)'), ('armor', '盔甲保护：\\s*(\\d+)'), ('age', '年\\s*龄：(\\S+岁)'), ('weaponDamage', '兵器伤害：\\s*(\\d+)')]
     SCORE = [(k, re.compile(r)) for k, r in SCORE]
     SKILL = re.compile('^(★?)\\s*(\\S{2,10}) \\(([a-z][a-z-]+)\\)\\s+- (\\S+)\\s+(\\d+)/\\s*(\\d+)')
@@ -841,7 +909,10 @@ class Parser:
                     self.s['hero'][k] = v
                     ch = True
         if ch:
-            self.emit('hero', self.s['hero'])
+            h = self.s['hero']
+            y = cn_num((h.get('age') or '').rstrip('岁'))
+            h['face'] = {**({'gender': gender.SEX[h['gender']]} if h.get('gender') in gender.SEX else {}), **({'years': y} if y else {})} or None
+            self.emit('hero', h)
         return True
     REALM_REQ = re.compile('^【\\s*(.+?)\\s*】：\\s*(.*?)\\s*（(已达成|未达成|已完成|未完成)）$')
 
@@ -908,7 +979,7 @@ class Parser:
         if c and (old == enemy or not quiet):
             return c
         p = next((x for x in self.s['people'] if x['name'] == enemy), None)
-        c = {'enemy': {'name': enemy, 'title': p['title'] if p else '', 'look': p['look'] if p else look_of(enemy), 'species': p['species'] if p else self.kin(enemy), 'weapon': self.arms.get(enemy), 'tier': None, 'tierText': None}, 'startedAt': self.now, 'dealt': 0, 'taken': 0}
+        c = {'enemy': _or({'name': enemy, 'title': p['title'] if p else '', 'look': p['look'] if p else look_of(enemy), 'species': p['species'] if p else self.kin(enemy), 'weapon': self.arms.get(enemy), 'tier': None, 'tierText': None}, ({'face': p['face']} if p.get('face') else {}) if p else self.faced(enemy, npc=enemy in self.known_npcs)), 'startedAt': self.now, 'dealt': 0, 'taken': 0}
         self.s['combat'] = c
         if self.s['posture'] != 'fight':
             self.set_posture('fight')
@@ -1222,6 +1293,12 @@ class Parser:
         if art and '自行向' in t:
             to = t.split('自行向', 1)[1]
             lead = '你' if to.startswith(foe) else foe if to.startswith('你') else None
+        if art and art.get('parry'):
+            if lead == '你' or (lead == foe and (not self.at_other(lead, t))):
+                self.last_combat = self.now
+                self.result(lead, 'parry', t, name=art['name'])
+            self.move_buf = None
+            return True
         if art:
             if lead and art['ult'] and (not art.get('after')):
                 self.run = (lead, self.now)
@@ -1347,6 +1424,14 @@ class Parser:
         dodge, hit = (self.DODGE.search(t) or (lead and arts.FOOTWORK.search(t)), self.HITLINE.match(t))
         if '你' in t:
             return False
+        if art and art.get('parry'):
+            by = max((n for n in self.names() if n != lead and n in t.replace(lead or '', '')), key=len, default=None)
+            if not lead or not by or (not self.pair(by, lead)):
+                return False
+            if act:
+                act['ts'] = now
+            self.emit('side.result', {'by': by, 'on': lead, 'team': self.sides[lead], 'result': 'parry', 'name': art['name']})
+            return True
         sealed = self.SEALED.match(t)
         if sealed and act and (act['target'] == sealed[1]):
             act['ts'] = now
@@ -1495,7 +1580,7 @@ class Parser:
             if m[3]:
                 self.arms[n] = {'name': m[3], 'kind': weapons.kind_of(m[3])}
             if not any((p['name'] == n for p in self.s['people'])):
-                p = {'name': n, 'id': None, 'title': '', 'npc': n in self.known_npcs, 'look': look_of(n), 'species': self.kin(n), 'state': None, 'weapon': self.arms.get(n)}
+                p = _or({'name': n, 'id': None, 'title': '', 'npc': n in self.known_npcs, 'look': look_of(n), 'species': self.kin(n), 'state': None, 'weapon': self.arms.get(n)}, self.faced(n, npc=n in self.known_npcs))
                 if m[2] and slot_of(m[2]):
                     self.outfits[n] = _or(self.outfits.get(n) or {}, {slot_of(m[2]): m[2]})
                 if n in self.outfits:
