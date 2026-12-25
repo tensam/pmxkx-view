@@ -142,6 +142,9 @@ export const ARTS = {
   kuangfeng: { color: 'jade' }, wuse: {}, yueying: { color: 'azure' }, yangsheng: {}, qishang: {}, lingkong: {}, leiting: { color: 'amber' },
   taohai: { color: 'blood' }, fuxuelan: { color: 'violet' }, jinglei: { color: 'azure' }, jinfeng: { color: 'jade' }, qifeng: { color: 'steel' }, huagong: {}, huagong_next: { color: 'poison' }, danzhong: { color: 'poison' },
   huoqiang: { color: 'poison', size: 1.8 }, huoqiu: { color: 'poison' }, huoxian: { color: 'poison', size: 1 }, lingbo: { also: 'lotus' }, mengyu: {},
+  // 天女散花（天羽奇剑）：先是漫天剑花，再聚成一道穿过去；慕容剑法那招同名，是上面的 sanhua。金蛇万道：金色的剑影盘着龙蛇一起扑
+  tianyusan: { color: 'azure', shots: 9, spread: 1.1, size: 1.1, aura: 'lotus' }, tianyusan_next: { color: 'azure', shots: 1, spread: 0, size: 2, sparks: 16, shake: .5 },
+  wandao: { color: 'gold', also: 'dragon_coil', shots: 7, spread: .9, aura: 'dragon_coil' },
 };
 
 // 内功：up 运功 / shield 护体 / breath 调息回气 / end 收功 / heal 治疗

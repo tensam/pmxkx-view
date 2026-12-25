@@ -4,7 +4,7 @@ import getpass, ipaddress, json, os, re, secrets, shutil, signal, subprocess, sy
 HERE = os.path.dirname(os.path.realpath(__file__)); ROOT = os.path.dirname(HERE)
 DIR = os.environ.get('PMXKX_DIR') or (os.path.dirname(os.path.dirname(ROOT)) if os.path.basename(os.path.dirname(ROOT)) == 'v' else ROOT)
 sys.path.insert(0, HERE)
-import disk
+import disk, ticket
 LETTERS, UNIT, MARK = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', '/etc/systemd/system/pmxkx-view.service', '# pmxkx-view'      # 去掉了 I L O 0 1
 at = lambda *n: os.path.join(DIR, 'run', *n)
 get = lambda n, other=None: disk.load(at(n + '.json'), other)
@@ -127,9 +127,17 @@ def fill(conf): return '' if (conf.get('ssh') or {}).get('ip') else '（把“%s
 OPEN = '这个网址谁都能打开看，这台服务器上的角色都在里面：角色名、画面和公开的游戏文字。\n密码、私聊、帮派和队伍频道、钱都不会出现，别人也不能操作你的角色。'
 
 
+def joined(): j = get('join'); return j if ticket.valid(j) else None      # 加入了大家共用的网页没有
+
+
 def site(conf, g):
-    """固定网址现在能用就给出来。"""
-    return conf['share'] == 'link' and g and g.get('fixed') and os.path.exists(at('pass.json')) and (conf.get('public') or {}).get('site') or None
+    """大家共用的网页现在通着就给出来。"""
+    return conf['share'] == 'link' and g and g.get('joined') == 'on' and (joined() or {}).get('site') or None
+
+
+WHY = {'code': '加入码不对，或者已经换过了。向给你这一行的人要现在的那一行，再粘贴一次。', 'blocked': '这台服务器在大家共用的网页上被停掉了，问一下给你这一行的人。', 'paused': '大家共用的网页本月的用量到了，下月会自动恢复。',
+       'full': '大家共用的网页连着的服务器太多了，过一阵会自动再试。', 'cert': '连不上大家共用的网页：这台服务器的时间不对，或者系统太旧。先把系统时间调准。'}
+def why(g): return WHY.get((g or {}).get('joined'), '大家共用的网页暂时连不上，正在自动重试。')
 
 
 def up(conf, g): return bool(g and (site(conf, g) or g.get('host') and g.get('good')))
@@ -167,9 +175,9 @@ def show(_=None):
     else: print(('正常，%d 个角色在线。' % inside if inside else '正常。还没有角色连上来：在游戏里重新登录一次，画面就会动起来。') if ok else '网址暂时不通，正在自动恢复。游戏不受影响。')
     if site(conf, g): print(OPEN + '\n不想公开了：pmxkx-view leave')
     else:
-        if conf['share'] == 'link' and conf.get('public') and url: print('固定网址暂时连不上，先用这个，好了会自动换回去。')
+        if conf['share'] == 'link' and joined(): print(why(g) + ('这期间先用上面这个网址。' if url else ''))
         print('谁拿到这个网址都能看。想换掉它：pmxkx-view new')
-        if conf['share'] != 'link' and conf.get('public'): print('固定网址 https://%s 照样公开着，不想公开了：pmxkx-view leave' % conf['public'].get('site'))
+        if conf['share'] != 'link' and joined(): print('大家共用的网页 https://%s 上照样有，不想公开了：pmxkx-view leave' % joined()['site'])
     if g.get('waiting'): print('有新版本，等角色都下线后会自动换上。')
     print('版本 %s，%s' % (disk.now(DIR), '自动升级已关闭' if not conf.get('auto', True) else '上次检查新版：' + ago(u.get('checked'))))
 
@@ -177,7 +185,7 @@ def show(_=None):
 def new(_):
     """换网址：旧的马上作废，游戏不受影响。"""
     conf = get('conf'); g = get('guard') or {}; was = g.get('host')
-    if site(conf, g) and not was: print('现在用的是大家共用的固定网址，不用换。不想公开了就输入 pmxkx-view leave 。\n'); return show()
+    if site(conf, g) and not was: print('现在用的是大家共用的网页，不用换。不想公开了就输入 pmxkx-view leave 。\n'); return show()
     conf['code'] = new_code(); put('conf', conf)
     if conf['share'] == 'link' and guarding():
         with open(at('renew'), 'w'): pass
@@ -191,13 +199,47 @@ def new(_):
 
 
 def leave(_):
-    """退出固定网址：别人马上看不到了，换回只有拿到网址的人才能看的办法。"""
-    conf = get('conf')
-    if not conf.get('public') and not os.path.exists(at('pass.json')): print('本来就没有公开。\n'); return show()
-    disk.drop(at('pass.json')); conf.pop('public', None); put('conf', conf); on = guarding(); on and time.sleep(2.5)
+    """退出大家共用的网页：别人马上看不到了，换回只有拿到网址的人才能看的办法。身份和加入码留着，想回来时不用再要。"""
+    conf, j = get('conf'), joined()
+    if not j: print('本来就没有公开。\n'); return show()
+    put('join', dict(j, on=False)); on = guarding(); on and time.sleep(2.5)
     print('画面已经不公开了。\n')
     if on and conf['share'] == 'link': print('正在换成只有拿到网址的人才能看的办法，要一两分钟……'); waiting(conf)
     show()
+
+
+def public_text(k): return '\n会把这台服务器上的角色都放到大家共用的网页 https://%s 上，不用访问码，谁都能打开看：角色名、画面和公开的游戏文字。\n密码、私聊、帮派和队伍频道、钱都不会出现，别人也不能操作。随时可以输入 pmxkx-view leave 退出。\n' % k['site']
+
+
+def enter(k):
+    """加入：游戏不断线，也不用重启。→ 通了没有。"""
+    conf = get('conf')
+    if conf['share'] != 'link': conf['share'] = 'link'; put('conf', conf)
+    put('join', ticket.enter(k, get('join'))); print('正在加入，游戏不会断线……', flush=True); launch(); return entered()
+
+
+def entered(secs=60):
+    """等共用的网页通。那边说了不行就不等了。"""
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        g = get('guard') or {}
+        if g.get('at') == (get('join') or {}).get('at') and (g.get('joined') == 'on' or g.get('joined') in WHY): return g['joined'] == 'on'
+        time.sleep(.5)
+    return False
+
+
+def join(a):
+    """加入大家共用的网页。退出过的直接回来；没有加入过的，把那段码贴进来。"""
+    k = get('join')
+    if joined() and (get('guard') or {}).get('joined') == 'on': print('已经加入了。\n'); return show()
+    if not ticket.right(k) or (get('guard') or {}).get('joined') == 'code':
+        try: k = ticket.read(re.sub(r'.*PMXKX_PASS=(\S+).*', r'\1', getpass.getpass('把别人发给你的那一整行粘贴到这里，回车（不会显示出来）： ')))
+        except (EOFError, OSError): k = None
+        if not k: die('不完整或者抄错了，请把那一整行重新复制一次。什么都没有改动。')
+    x = True if '--yes' in a else ask(public_text(k) + '\n输入 y 回车就加入： ')
+    if x is None: die(public_text(k) + '\n没有加入：要你点头才行。在命令后面加上 --yes 再运行一次。')
+    if not x: return print('没有加入，别的照旧。')
+    enter(k); print(); show()
 
 
 def waiting(conf, secs=130):
@@ -217,7 +259,7 @@ def share(how, file=None):
         if file:
             why = tunnel.load(DIR, file)
             if why: die('没成：%s。还是用原来的办法看。' % why)
-        if not os.path.exists(tunnel.program(DIR) or '/-'):
+        if not os.path.exists(tunnel.program(DIR) or '/-') and not site(dict(conf), get('guard')):
             print('正在准备……'); why = tunnel.fetch(DIR, conf.get('cf'))
             if why: die('没成：%s。还是用原来的办法看。\n%s' % (why, tunnel.by_hand()))
     put('conf', conf)
@@ -323,7 +365,7 @@ pmxkx-view upgrade     现在就升级（平时会自动升级）
 pmxkx-view auto off    关掉自动升级（auto on 打开）
 pmxkx-view stop        停止       pmxkx-view start  再打开
 pmxkx-view uninstall   卸载，恢复原样
-pmxkx-view leave       不再把画面公开给大家看（开通过固定网址的才用得上）
+pmxkx-view join        加入大家共用的网页       pmxkx-view leave  退出
 
 网址打不开时换个办法看：
 pmxkx-view open        在阿里云放行以后直接看
@@ -339,7 +381,7 @@ def main(args):
         if os.path.exists(at('stopped')): return
         disk.recover(DIR); os.execv(sys.executable, [sys.executable, '-I', '-B', os.path.join(DIR, 'now/app/guard.py'), DIR, str(f.fileno())])
     if do == '_keep': return keep()
-    table = {'': show, 'status': show, 'new': new, 'auto': auto, 'upgrade': upgrade, 'start': start, 'stop': stop, 'leave': leave, 'uninstall': uninstall, 'open': lambda a: share('open'), 'local': lambda a: share('local'), 'link': lambda a: share('link', a[0] if a else None)}
+    table = {'': show, 'status': show, 'new': new, 'auto': auto, 'upgrade': upgrade, 'start': start, 'stop': stop, 'join': join, 'leave': leave, 'uninstall': uninstall, 'open': lambda a: share('open'), 'local': lambda a: share('local'), 'link': lambda a: share('link', a[0] if a else None)}
     if do not in table: print('没有“%s”这个用法。\n\n%s' % (do, HELP), file=sys.stderr); sys.exit(2)
     as_root(args)
     if not get('conf') and do != 'uninstall': die('还没有装好，请把安装那一行再粘贴一次。')

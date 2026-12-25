@@ -69,7 +69,7 @@ export class Fx {
   }
   inner(e, a, t, calm) { this.play(e.sprite, e.color, a.x, a.y, t, e.last, { size: e.size, dir: a.face || 1, back: e.sprite === 'pill_light' }); const [lt, md] = colorsOf(e.color); this.add(t, .6, (c, k) => { this.ring(c, a.x, a.y - 1, 18 + out(k) * 44, .22, lt, 2); this.ring(c, a.x, a.y - 1, 12 + out(k) * 32, .22, md, 2, 6); }, true); if (!calm) this.burst(e.sparks, e.color, a.x, a.y - 4, t, { rx: 50, ry: 4, an: -1.57, spread: .5, v0: 30, v1: 120, g: -50, l0: .4, l1: 1, delay: .4 }); }
   // 浮字：伤害、闪、挡、普通招名
-  word(s, x, y, t, col, o = {}) { this.words = this.words.filter(w => !(o.tag && w.tag === o.tag)); const near = this.words.filter(w => Math.abs(w.x - x) < 30 && t - w.t0 < .35 && !w.tag).length; this.words.push({ s, x: x + (o.tag ? 0 : near % 3 * 14 - (near ? 14 : 0)), y: y - (o.tag ? 0 : near * 7), t0: t, dur: o.dur || .9, col, big: o.big || 1, tag: o.tag, crit: o.crit, auto: o.auto }); if (this.words.length > 26) this.words.shift(); }
+  word(s, x, y, t, col, o = {}) { this.words = this.words.filter(w => !(o.tag && w.tag === o.tag)); const near = this.words.filter(w => Math.abs(w.x - x) < 30 && t - w.t0 < .35 && !w.tag), n = near.length % 4, up = n ? near.slice(-n).reduce((h, w) => h + w.big * 9, 0) : 0; this.words.push({ s, x: x + (o.tag || !n ? 0 : n % 2 * 12 - 6), y: y - (o.tag ? 0 : up), t0: t, dur: o.dur || .9, col, big: o.big || 1, tag: o.tag, crit: o.crit, auto: o.auto }); if (this.words.length > 26) this.words.shift(); }
 
   draw(c, t, back) {
     if (back) this.items = this.items.filter(f => t < f.t0 + f.dur);

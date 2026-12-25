@@ -12,13 +12,13 @@ import sheet
 import weapons
 from species import ALL as SPECIES
 from parser import MISSIONS, SLOT_CN, TIERS, WEATHER_CN
-from veil import INSIDE, MONEY as COINS, TALK
+from veil import GLYPH, INSIDE, MONEY as COINS, TALK
 from world import AREAS, DIR_CN, STYLE_HINT
 WAIT = re.compile('(?!)')
 _N, _T = ('『[一-龥「」]{1,16}』', '(?:\\d{1,3} 分 \\d{1,2} 秒|\\d{1,3} 分钟|\\d{1,2} 秒)')
 SAY = re.compile('(?!)')
 ITEM = re.compile('^[\\u4e00-\\u9fff]{1,10}$')
-NAME = re.compile('^[\\u4e00-\\u9fffA-Za-z0-9·]{1,10}$')
+NAME = re.compile(f'^[{GLYPH}]{{1,10}}$')
 CJK = re.compile('^[\\u4e00-\\u9fff]{1,8}$')
 KNACK = re.compile('^[\\u4e00-\\u9fff]字诀$')
 PLACES = set()
@@ -255,7 +255,9 @@ class Cleaner:
                 t = j.get('target')
                 x = _or(x, {'online': bool(m.get('online')), 'place': self.place((m.get('place') or {}).get('id')), 'foe': self.foe(m['foe']) if m.get('foe') else None, 'job': {'id': i, 'name': MISSIONS[i], 'target': t if isinstance(t, str) and NAME.match(t) else None} if i else None})
             l.append(x)
-        return {'mates': l, 'round': {'done': r['done'], 'of': r['of'], 'now': bool(r.get('now'))} if l and type(r.get('done')) is int and (type(r.get('of')) is int) else None}
+        t = p.get('tt') if isinstance(p.get('tt'), dict) else {}
+        i, n = (one((t.get('next') or {}).get('id'), MISSIONS), num(t.get('nth')))
+        return _or({'tt': {'nth': n, 'next': {'id': i, 'name': MISSIONS[i]}}} if l and i and n else {}, {'mates': l, 'round': {'done': r['done'], 'of': r['of'], 'now': bool(r.get('now'))} if l and type(r.get('done')) is int and (type(r.get('of')) is int) else None})
 
     def wait(self, w):
         t = (w or {}).get('text')

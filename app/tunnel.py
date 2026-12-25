@@ -1,11 +1,11 @@
-"""看画面的网址：用 Cloudflare 的临时网址（不登录、不要账号），从这台机器往外连，家里、手机上都能打开。
+"""自己单独的网址（没有加入大家共用的网页、或者那边一时连不上时用）：用 Cloudflare 的临时网址（不登录、不要账号），从这台机器往外连，家里、手机上都能打开。
 
 它只通到只读的画面网页。程序从 Cloudflare 官方下载，版本和校验值写死在这里，对不上就不用。
 用一份空设置启动，不读、不改机器上已有的 cloudflared 设置。独立进程：看护重启、升级都不影响它，网址不变。
 """
 import hashlib, io, json, os, platform, pwd, re, signal, socket, subprocess, tarfile, time, urllib.error, urllib.request
 
-import disk, ticket
+import disk
 
 VER = '2026.12.2'
 SUMS = {'amd64': 'a260a36f2ca67f64f71c8cdfda0e1c7a5c8bc32c6da0bb186f4a3e4481a11ac9', 'arm64': '4965447dd47f3a30d3a98cc6b2f17e3bdacf2576d7a987a934b38986397caa33'}
@@ -127,12 +127,10 @@ def as_nobody():
 class Tunnel:
     """看护每隔几秒调一次 step()。host 是现在的网址，good 是通不通。"""
 
-    NAME = 'tunnel'
-
     def __init__(self, dir, note, clock=time.monotonic):
-        self.dir, self.note, self.clock, self.at = dir, note, clock, os.path.join(dir, 'run/%s.json' % self.NAME)
+        self.dir, self.note, self.clock, self.at = dir, note, clock, os.path.join(dir, 'run/tunnel.json')
         self.d = disk.load(self.at, {}); self.host = self.d.get('host') if self.alive() else None
-        self.out = os.path.join(dir, 'run/%s.out' % self.NAME)
+        self.out = os.path.join(dir, 'run/tunnel.out')
         self.good, self.next, self.wait, self.sick, self.started, self.tested = bool(self.host), 0, 30, None, clock(), 0
 
     def why(self):
@@ -148,15 +146,13 @@ class Tunnel:
     def ask(self, path):
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:%d%s' % (self.d['metrics'], path), timeout=3) as r: return json.loads(r.read(4096).decode())
 
-    def args(self, port): return ['--url', 'http://127.0.0.1:%d' % port], {}
-
     def open(self, port, program=None):
         """起一个新的。等它给出网址是后面 step 的事。"""
         self.close(); s = socket.socket(); s.bind(('127.0.0.1', 0)); m = s.getsockname()[1]; s.close(); none = os.path.join(self.dir, 'bin/none.yml')
-        folder(self.dir); open(none, 'w').close(); os.chmod(none, 0o644); more, env = self.args(port)
+        folder(self.dir); open(none, 'w').close(); os.chmod(none, 0o644)
         try: out = os.open(self.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND, 0o600)
         except OSError: out = subprocess.DEVNULL
-        try: p = subprocess.Popen([program or globals()['program'](self.dir), 'tunnel', '--config', none, '--no-autoupdate', '--metrics', '127.0.0.1:%d' % m] + more, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=out, env=dict(EMPTY, **env), cwd='/', start_new_session=True, preexec_fn=as_nobody)
+        try: p = subprocess.Popen([program or globals()['program'](self.dir), 'tunnel', '--config', none, '--no-autoupdate', '--metrics', '127.0.0.1:%d' % m, '--url', 'http://127.0.0.1:%d' % port], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=out, env=EMPTY, cwd='/', start_new_session=True, preexec_fn=as_nobody)
         except (OSError, subprocess.SubprocessError, TypeError) as e: self.note('网址程序起不来：%s' % type(e).__name__); return False
         finally: out >= 0 and os.close(out)
         self.d = {'pid': p.pid, 'born': born(p.pid), 'metrics': m, 'port': port}; disk.store(self.at, self.d); self.host, self.good, self.sick, self.started = None, False, None, self.clock(); return True
@@ -205,52 +201,3 @@ class Tunnel:
             with urllib.request.urlopen(urllib.request.Request('https://%s/login' % self.host, headers={'User-Agent': 'pmxkx-view'}), timeout=15) as r: return r.status == 200
         except urllib.error.HTTPError as e: return False if e.code in (502, 530, 404) else None
         except (OSError, ValueError): return None
-
-
-class Fixed(Tunnel):
-    """固定网址：开通码里那条隧道，网址不变，只通到过滤后的那个口。断了一直重试；坏久了由看护先开临时网址顶着。"""
-    NAME = 'fixed'
-
-    def __init__(self, dir, note, clock=time.monotonic): Tunnel.__init__(self, dir, note, clock); self.key, self.good, self.since = None, False, None
-
-    def args(self, port): return ['run', '--url', 'http://127.0.0.1:%d' % port, self.key['tunnel']], {'TUNNEL_CRED_CONTENTS': ticket.creds(self.key)}      # 凭据不进命令行，别的用户用 ps 看不到
-
-    def start(self, port):
-        self.next = self.clock() + self.wait; self.wait = min(3600, self.wait * 2); was = self.sick, self.d.get('proven')
-        if self.open(port): self.d.update(tag=ticket.tag(self.key), proven=was[1]); disk.store(self.at, self.d); self.tested = 0
-        self.sick = was[0]                                         # 重开不算好了，坏了多久接着数
-
-    def step(self, port, key):
-        """返回 True 表示通不通变了。"""
-        now, was = self.clock(), self.good
-        if self.key != key: self.key, self.next, self.wait = key, 0, 30
-        self.host = key['host']; self.sick = self.sick if self.good else self.sick or now
-        if not self.alive() or self.d.get('port') != port or self.d.get('tag') != ticket.tag(key):
-            self.good, self.sick, self.since = False, self.sick or now, None
-            if self.d.get('pid'): self.note('固定网址断了，重新连' + self.why()); proven = self.d.get('proven') and self.d.get('tag') == ticket.tag(key); self.close(); self.d = {'proven': proven}
-            if now >= self.next: self.start(port)
-            self.host = key['host']; return self.good != was
-        try: os.path.getsize(self.out) > 1 << 20 and os.truncate(self.out, 0)
-        except OSError: pass
-        try: ready = self.ask('/ready').get('readyConnections', 0) > 0
-        except (OSError, ValueError): ready = False
-        if ready and now > self.tested: self.seen = self.outside(); self.tested = now + (300 if self.seen is not False else 15)
-        if ready and self.tested and self.seen is not False:
-            self.good, self.sick, self.since = True, None, self.since or now
-            if not self.d.get('proven'): self.d['proven'] = True; disk.store(self.at, self.d)
-            if now - self.since > 600: self.wait, self.next = 30, 0
-        else:
-            self.sick = self.sick or now; self.good = self.good and now - self.sick < 15; self.since = self.since if self.good else None
-            if not self.good: self.tested = min(self.tested, now + 15)
-            if now - self.sick > 180 and now - self.started > 180 and now >= self.next: self.note('固定网址一直不通，重新连' + self.why()); self.start(port)
-        return self.good != was
-
-    def lost(self): return not self.good and bool(self.sick) and self.clock() - self.sick > (180 if self.d.get('proven') else 90)
-    def steady(self): return self.good and bool(self.since) and self.clock() - self.since > 60
-
-    def outside(self):
-        """从外面看一眼自己的角色名单。False：确定不通；None：说不准。"""
-        try:
-            with urllib.request.urlopen(urllib.request.Request('https://%s/roles' % self.host, headers={'User-Agent': 'pmxkx-view'}), timeout=15) as r: return isinstance(json.loads(r.read(65536).decode()).get('roles'), list)
-        except urllib.error.HTTPError as e: return False if e.code in (502, 530, 404, 421) else None
-        except (OSError, ValueError, AttributeError): return None

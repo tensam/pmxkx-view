@@ -93,7 +93,8 @@ export class Stage {
   // 别人打别人的结果：记到出手那个人自己的那一下上
   sideHit(d, x) {
     let T = null, b = null; for (const [a, q] of this.tracks) for (const m of [q.beat, ...q.queue.q]) if (m && m.side && a.name === d.by && !m.over && (!b || m.at >= b.at)) { b = m; T = q; }
-    this.sideAt = this.t; if (!b) return; const l = b.hits.at(-1); if (l && x.dmg && !l.dmg && !l.shown) Object.assign(l, x); else { b.hits.push(x); if (b.landed) this.suffer(b, x, 0); }
+    this.sideAt = this.t; if (!b) return; if (d.on && (b.foe || {}).name !== d.on && !b.hits.length) { const v = this.someone(d.on, d.team); if (v) { b.foe = v; if (T.beat === b) b.d = v; } }   // 出招时没写打谁，看见结果才知道
+    const l = b.hits.at(-1); if (l && x.dmg && !l.dmg && !l.shown) Object.assign(l, x); else { b.hits.push(x); if (b.landed) this.suffer(b, x, 0); }
   }
   // 组队时场上的一个人。同名的有好几个时，挑手上没活的那个
   someone(name, team, acts) {

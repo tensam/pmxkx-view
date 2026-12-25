@@ -9,14 +9,14 @@ import os, sys
 HERE = os.path.dirname(os.path.realpath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import disk
-import json, random, signal, socket, subprocess, threading, time
+import hashlib, hmac, json, random, signal, socket, subprocess, threading, time, urllib.request
 
 TICK, BEAT, TRIAL, STEADY = .5, 5, 60, 12          # 秒：看一轮、续一次、新版最多试多久、连续正常多久算站稳
 
 
 def check():
     """新版的自检：每个模块都装得上。"""
-    import viewer, cli, find, key, relay, route, setup, tap, ticket, tunnel, update      # viewer 打头：它把 parser 装好，过滤那几个模块才装得上
+    import viewer, cli, find, key, push, relay, route, setup, tap, ticket, tunnel, update      # viewer 打头：它把 parser 装好，过滤那几个模块才装得上
     assert key.N.bit_length() == 3072 and viewer.LOGIN % '' and disk; return 0
 
 
@@ -29,7 +29,7 @@ class Guard:
         self.kind, self.on, self.miss, self.again, self.ips, self.falls, self.relay, self.empty = None, False, 0, 0, set(), [], 0, None
         self.busy, self.say, self.told, self.want, self.mode = threading.Lock(), None, {}, None, None
         self.trial = disk.load(self.at('trying.json')); self.since, self.fine = time.monotonic(), None
-        self.read(); self.tunnel, self.fixed = tunnel.Tunnel(dir, self.note), tunnel.Fixed(dir, self.note)
+        self.read(); self.tunnel = tunnel.Tunnel(dir, self.note); self.push, self.pushed, self.sick, self.well, self.renamed = 'off', None, None, None, 0
 
     def at(self, n): return os.path.join(self.dir, 'run', n)
     def note(self, t): disk.note(self.dir, t)
@@ -113,23 +113,35 @@ class Guard:
             self.ips = self.ips | {i for i in got if not i.startswith(('127.', '0.'))}
 
     # ---- 网址 ----
-    def key(self):
-        """开通码里的内容；没有开通就是 None。"""
+    def joined(self):
+        """加入了大家共用的网页就给出那几样；没有就是 None。"""
         import ticket
-        d = disk.load(self.at('pass.json')); return d if isinstance(d, dict) and ticket.right(d) and (self.conf.get('public') or {}).get('port') else None
+        d = disk.load(self.at('join.json')); return d if ticket.valid(d) else None
 
-    def stop_links(self):
-        for t in (self.tunnel, self.fixed): t.d.get('pid') and t.close()
+    def pushing(self, at):
+        """问画面程序：送出去了没有。→ on 通了；code、blocked、paused、full 是那边说不行；其余是暂时没通。"""
+        code = str(self.conf.get('code')); key = hmac.new(code.encode(), b'pmxkx-view', hashlib.sha256).hexdigest()
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request('http://127.0.0.1:%d/api/v1/push' % self.conf['web'], headers={'Cookie': 'view_key=' + key}), timeout=3) as r: d = json.loads(r.read(4096).decode()); x = d.get('state') if d.get('at') == at else 'wait'      # 刚改过、它还没收到
+        except (OSError, ValueError, AttributeError): return 'net'
+        return x if x in ('on', 'wait', 'net', 'cert', 'same', 'code', 'blocked', 'paused', 'full') else 'net'
 
-    def links(self, key, link):
-        """看一眼两条网址。临时网址只在没有固定网址、或固定网址坏久了才开；等固定的稳住了再关。"""
-        f, x = self.fixed, self.tunnel
-        if key:
-            if f.step(self.conf['public']['port'], key): self.note('固定网址通了' if f.good else '固定网址暂时不通')
-        elif f.d.get('pid'): f.close()
-        on = x.d.get('pid'); need = link and (not key or f.lost() or on and not f.steady())
+    def stop_links(self): self.tunnel.d.get('pid') and self.tunnel.close()
+
+    def look(self, j, now):
+        """共用网页通不通。→ 要不要先开自己的网址顶着：一直没通、或者那边说了不行才开；通了一分钟再关。"""
+        import ticket
+        was, self.push = self.push, self.pushing(j.get('at')) if j else 'off'; self.pushed = j and j.get('at')
+        if j is None: self.sick = self.well = None; return True
+        if self.push != was: self.note({'on': '大家共用的网页通了', 'code': '加入码不对或者换过了', 'blocked': '共用网页那边把这台停掉了', 'paused': '共用网页本月用量到了，下月恢复', 'full': '共用网页的台数满了', 'cert': '连共用网页时证书不对', 'same': '有另一台服务器用了同一个身份，换一个'}.get(self.push, '共用网页暂时不通'))
+        if self.push == 'same' and now > self.renamed: self.renamed = now + 60; disk.store(self.at('join.json'), dict(j, own=ticket.fresh()))      # 多半是整台服务器复制出来的
+        if self.push == 'on': self.sick, self.well = None, self.well or now; return bool(self.tunnel.d.get('pid')) and now - self.well < 60
+        self.well, self.sick = None, self.sick or now; return self.push in ('code', 'blocked', 'paused', 'full') or bool(self.tunnel.d.get('pid')) or now - self.sick > 90
+
+    def links(self, need):
+        x = self.tunnel
         if os.path.exists(self.at('renew')): disk.drop(self.at('renew')); x.close(); x.next = 0
-        if not need: on and x.close()
+        if not need: self.stop_links()
         elif x.step(self.conf['web']) and x.host: self.note('有新的网址了')
 
     def side(self):
@@ -139,13 +151,11 @@ class Guard:
         while not self.done:
             now = time.monotonic()
             if now - last > (600 if self.ips else 15): last = now; self.names()
-            key = self.key(); link = self.conf.get('share') == 'link'
-            if not link and not key:
-                with self.busy: self.stop_links()
-            elif not os.path.exists(tunnel.program(self.dir) or '/-'):
+            need = self.look(self.joined(), now) and self.conf.get('share') == 'link'
+            if need and not os.path.exists(tunnel.program(self.dir) or '/-'):
                 if now > retry: retry = now + 3600; why = tunnel.fetch(self.dir, self.conf.get('cf')); why and self.note('看画面的网址：' + why)
             else:
-                with self.busy: self.links(key, link)
+                with self.busy: self.links(need)
             time.sleep(2)
 
     # ---- 升级 ----
@@ -207,8 +217,9 @@ class Guard:
 
     # ---- 主循环 ----
     def tell(self):
-        page = {'code': self.conf.get('code'), 'version': disk.now(self.dir), 'say': self.say or '', 'public': self.conf.get('public')}
-        mine = {'pid': os.getpid(), 'on': self.on, 'host': self.tunnel.host, 'good': self.tunnel.good, 'fixed': self.fixed.good and bool(self.fixed.d.get('pid')), 'waiting': bool(self.say)}
+        j = self.joined(); to = self.conf.get('to')                 # to 只在测试时用
+        page = {'code': self.conf.get('code'), 'version': disk.now(self.dir), 'say': self.say or '', 'join': j and dict({k: j[k] for k in ('site', 'code', 'own')}, at=j.get('at'), **({'to': to} if to else {}))}
+        mine = {'pid': os.getpid(), 'on': self.on, 'host': self.tunnel.host, 'good': self.tunnel.good, 'joined': self.push, 'at': self.pushed, 'waiting': bool(self.say)}
         for n, d in (('page.json', page), ('guard.json', mine)):
             if self.told.get(n) != d: disk.store(self.at(n), d); self.told[n] = d
 

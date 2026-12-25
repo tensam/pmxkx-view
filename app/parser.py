@@ -14,7 +14,7 @@ def _or(a, b):
 import re
 import time as _time
 from collections import deque
-from species import is_thing, species
+from species import VETTED, is_player, is_thing, species
 import arts
 import sheet
 import weapons
@@ -153,6 +153,7 @@ class Parser:
     def __init__(self, world, airport=None, clock=_time.time):
         self.w, self.airport, self.clock = (world, airport or {}, clock)
         self.known_npcs = {n for r in world.rooms.values() for n in r['npcs']} if world else set()
+        self.talkers = {}
         self.kinds, self.odd = ({}, {})
         self.pending = deque(maxlen=60)
         self.held = ''
@@ -172,6 +173,7 @@ class Parser:
         self.multi = None
         self.foes = {}
         self.sides, self.aims = ({}, {})
+        self.opened = None
         self.act = None
         self.wind = None
         self.tint = False
@@ -440,7 +442,7 @@ class Parser:
         name = parts[-1] or full
         title = full[:len(full) - len(name)].strip()
         npc, thing = (name in self.known_npcs, not title and is_thing(name, name in self.known_npcs))
-        kin = '' if thing else species(name, eid, title, True, npc)
+        kin = '' if thing or self.talkers.get(name) == eid.lower().split()[-1] else species(name, eid, title, True, npc)
         counted = re.match('^[零一二三四五六七八九十百千万两]+[^ ]{0,1}(.+)$', full)
         beast = kin not in ('', 'unknown')
         personish = not thing and (bool(title) or npc or beast)
@@ -448,12 +450,12 @@ class Parser:
         if is_item:
             return ('item', {'name': full, 'id': eid.lower(), 'kind': kind})
         state = 'fight' if '战斗中' in flags else 'offline' if '断线' in flags else 'idle' if '发呆' in flags else 'faint' if '昏迷' in flags else None
-        return ('person', _or({'name': name, 'id': eid.lower(), 'title': title, 'npc': npc or not re.match('^(文盲|童生|秀才|举人|会元|贡士|进士|探花|榜眼|状元|翰林|内阁|大学士)', full), 'look': look_of(name, title), 'species': self.kin(name, eid, title, kin), 'state': state, 'weapon': self.arms.get(name)}, {'worn': self.outfits[name]} if name in self.outfits else {}))
+        return ('person', _or({'name': name, 'id': eid.lower(), 'title': title, 'npc': npc or not is_player(title), 'look': look_of(name, title), 'species': self.kin(name, eid, title, kin), 'state': state, 'weapon': self.arms.get(name)}, {'worn': self.outfits[name]} if name in self.outfits else {}))
 
     def kin(self, name, ident='', title='', got=None):
         """这个对象是哪种动物，'' 是人。带英文 id 判过的记住：进场和开打的句子里只有名字。认不出的记进待补名单。"""
         if got is None:
-            got = self.kinds[name] if name in self.kinds else species(name, '', title, False, name in self.known_npcs)
+            got = self.kinds[name] if name in self.kinds else '' if name in self.talkers and name not in self.known_npcs and (name not in VETTED) else species(name, '', title, False, name in self.known_npcs)
         else:
             self.kinds[name] = got
         if len(self.kinds) > 2000:
@@ -465,10 +467,17 @@ class Parser:
     EXITS = re.compile('^\\s*这里(?:明显|唯一)的出口是\\s*(.+?)。')
     NOEXIT = re.compile('^\\s*这里没有任何明显的出路')
     FULLMAP = ['room']
+    TALK = re.compile("^【[^】]{2,4}】([^\\s(（：]{1,14})\\(([A-Z][A-Za-z\\' _-]*)\\)：")
 
     def line(self, s, prompt=False):
         s = IPV4.sub('（地址已隐藏）', s)
         t = s.strip()
+        m = self.TALK.match(t)
+        if m:
+            self.talkers.pop(m[1], None)
+            self.talkers[m[1]] = m[2].lower().split()[-1]
+            if len(self.talkers) > 2000:
+                self.talkers = dict(list(self.talkers.items())[1000:])
         h = self.HEAD.match(s)
         if h and (not re.search('[（(:：]', h[1] or h[2])):
             self.close_block()
@@ -879,6 +888,8 @@ class Parser:
     DODGE = re.compile('躲过|避过|避开|闪开|闪过|躲开|让开|挪开了|落空|扑了个空|飘然纵出|躲了(过|开)去|没有击中|不知所踪|早已不在|借水而逝')
     PARRY = re.compile('^(?:但是|可是|却|结果|只听|不料|当).{0,24}?(?:格|挡|架|荡|拨|封|震|化解)(?:开|住|了|在)')
     HITLINE = re.compile('^(?:结果|只听)')
+    OPENER = re.compile('^(.{1,14}?)淡然一笑，本就快捷绝伦的刀法')
+    SEALED = re.compile('^(.{1,14}?)只觉全身一麻，已被一招点中「')
     MOVE = arts.MOVE
     COMBO = re.compile('^<{2,}>{2,}\\s*(.+?)[！!]*$')
     THROWN = re.compile('^突然间(.{1,8}?)自行向(.{1,14}?)的(.{1,4}?)猛然飞撞')
@@ -1074,6 +1085,21 @@ class Parser:
         return False
 
     def p_combat(self, t, _):
+        h, self.opened = (self.opened, None)
+        if h:
+            to = '你' not in t and self.lead_of(t) == h[0] and max((n for n in self.names() if n != h[0] and n in t), key=len, default=None)
+            if to and self.pair(h[0], to):
+                self.run = (h[0], self.now)
+                self.side_move(h[0], to, None, h[1], arts.find(h[1]))
+            else:
+                self.p_fight(h[1])
+        m = self.OPENER.match(t)
+        if m and m[1] != '你' and (m[1] in self.names()) and ('ally' in self.sides.values() or any((not x['npc'] for x in self.s['people']))):
+            self.opened = (m[1], t)
+            return True
+        return self.p_fight(t)
+
+    def p_fight(self, t):
         m = re.search('看起来(.{1,14}?)想杀死你', t)
         if m:
             self.start_combat(m[1])
@@ -1230,6 +1256,12 @@ class Parser:
             blade = self.cur['kind'] == 'blade'
             self.emit_move('你' if self.cur['by'] == 'me' else self.cur['actor'], m[1].strip('！!'), '刀' if blade else '', art=blade and {'id': 'kuangdao', 'style': 'bloodblade', 'ult': True, 'kind': 'blade', 'follow': True, 'multi': True} or None)
             return True
+        m = self.SEALED.match(t)
+        if m:
+            if m[1] in ('你', foe):
+                self.last_combat = self.now
+                self.result(m[1], 'control', t)
+            return True
         if self.HITLINE.match(t):
             hurt = self.who_in(t)
             by = getattr(self, 'cur', None)
@@ -1290,7 +1322,16 @@ class Parser:
     def side_plain(self, a, b):
         """没认出招名、只看见结果的一下，照铺垫的那句话猜用的什么。"""
         w = self.wind if self.wind and self.wind[0] == a and (self.now - self.wind[3] < 1.5) else None
-        self.side_move(a, b, w and w[4], w[2] if w else '')
+        self.side_move(a, b, w and w[4], w[2] if w else '', w and w[5])
+
+    def side_late(self, on):
+        """先看见出招、没写打谁，也还不知道是哪边的；等结果写出挨打的是谁，再补报那一招。"""
+        w = self.wind if self.wind and self.now - self.wind[3] < 1.5 else None
+        on = w and (w[1] or on)
+        if not on or on == w[0] or (not self.pair(w[0], on)):
+            return None
+        self.side_plain(w[0], on)
+        return self.act
 
     def p_side(self, t, foe):
         """这句话说的是别人之间动手：认出来就报 side.*，不算到我和主要敌人头上。"""
@@ -1306,13 +1347,20 @@ class Parser:
         dodge, hit = (self.DODGE.search(t) or (lead and arts.FOOTWORK.search(t)), self.HITLINE.match(t))
         if '你' in t:
             return False
+        sealed = self.SEALED.match(t)
+        if sealed and act and (act['target'] == sealed[1]):
+            act['ts'] = now
+            self.emit('side.result', {'by': act['actor'], 'on': sealed[1], 'team': self.sides.get(sealed[1]), 'result': 'control'})
+            return True
+        if sealed and sealed[1] != foe:
+            return True
         if hit or self.PARRY.match(t):
-            if not act and self.wind and (now - self.wind[3] < 1.5) and self.pair(*self.wind[:2]):
-                self.side_plain(*self.wind[:2])
-                act = self.act
+            who = next((n for n in sorted(self.names(), key=len, reverse=True) if n in t), None)
+            act = act or self.side_late(who)
             if not act or not act['target']:
                 return False
-            who = next((n for n in sorted(self.names(), key=len, reverse=True) if n in t), None)
+            if who and act.get('guess') and (who not in (act['actor'], act['target'])) and self.pair(act['actor'], who):
+                act['target'] = who
             if who and who not in (act['actor'], act['target']):
                 return False
             act['ts'] = now
@@ -1320,6 +1368,8 @@ class Parser:
             self.emit('side.result', {'by': act['actor'], 'on': act['target'], 'team': self.sides.get(act['target']), 'result': kind})
             return True
         if dodge:
+            if not act and self.wind and (not self.wind[1]):
+                act = self.side_late(self.who_in(t))
             if act and act['target'] and (self.who_in(t) in (act['target'], act['actor'])) and (lead == act['target'] or not lead):
                 self.emit('side.result', {'by': act['actor'], 'on': act['target'], 'team': self.sides.get(act['target']), 'result': 'dodge'})
                 return True
@@ -1349,7 +1399,10 @@ class Parser:
         fighting = to and any((x in self.foes or now - self.aims.get(x, (0, 0))[1] < 20 for x in (lead, to)))
         if not art and (not (nm and fighting)):
             if to and re.search('[，！]', t):
-                self.wind = (lead, to, t, now, nm and nm[1])
+                self.wind = (lead, to, t, now, nm and nm[1], None)
+            return False
+        if art and (not to) and (lead not in self.sides):
+            self.wind = (lead, None, t, now, art['name'], art)
             return False
         if not (self.pair(lead, to) if to else lead in self.sides):
             return False
@@ -1360,6 +1413,7 @@ class Parser:
         if art and art.get('follow') and (not to):
             return True
         self.side_move(lead, to, art['name'] if art else nm[1], t, art)
+        self.act['guess'] = not named
         return True
 
     def p_flash(self, lead, foe, t):
@@ -1426,7 +1480,7 @@ class Parser:
             self.set_posture('stand')
             return True
         return False
-    COME = re.compile('^(?:.{0,16}的)?([^，。\\s的]{1,14}?)(?:装备([^，。]{1,10}?))?(?:手执([^，。]{1,10}?))?(?:走了过来|奔了过来|跑了过来|慢慢地走了过来)。$')
+    COME = re.compile('^(?:.{0,16}的)?([^，。\\s的]{1,14}?)(?:赤膊精光地|一丝不挂地)?(?:(?:装备|身穿)([^，。]{1,10}?))?(?:手执([^，。]{1,10}?))?(?:[往向][^，。\\s]{1,6}?)?(?:走了过来|奔了过来|跑了过来|慢慢地走了过来)。$')
     LEAVE = re.compile('^([^，。\\s]{1,14}?)(?:往|向)(\\S{1,4})(?:离开|落荒而逃了|逃去|走去)。?$')
 
     def p_people(self, t, _):

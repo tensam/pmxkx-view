@@ -8,8 +8,8 @@
 # 这个脚本只负责下载、核对、解开，其余在包里的 app/setup.py。
 # 全部写在函数里，最后一行才执行：脚本只下载到一半时什么都不会做。
 
-VERSION='202612250411-7a1006a7'
-SHA256='040802248b81d54c67650c098e83f4975e922aa675399b6b9a59f412a2462ee0'
+VERSION='202612250506-bccacc33'
+SHA256='bb549c90f6f2ad46d3c0f7964edf2433df2386a2d7ed9bbafd135a3666dfe95d'
 
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }

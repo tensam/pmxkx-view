@@ -20,7 +20,7 @@ def load(name, file):
 
 
 _p = sys.modules['parser'] = load('game_parser', 'parser.py'); ANSI, IPV4, Parser = _p.ANSI, _p.IPV4, _p.Parser
-from gate import Gate, accept, pack      # 里面也要用上一行装好的 parser；要在换成没权限的用户之前装完
+from push import Push, accept, pack      # 里面也要用上一行装好的 parser；要在换成没权限的用户之前装完
 
 FRAME = struct.Struct('>IcI')
 PROMPT = re.compile(r'^(?:> ?)+')
@@ -35,7 +35,7 @@ class Char:
 
     def __init__(self, id, gate):
         self.world = World(None); self.id, self.p, self.raw, self.seen, self.live = id, Parser(self.world), collections.deque(maxlen=300), time.time(), False
-        self.watch, self.seq, self.pub, self.gate = set(), 0, None, gate      # pub：给观战网站的那一份，没开就没有
+        self.watch, self.seq, self.pub, self.gate = set(), 0, None, gate      # pub：给大家共用网页的那一份，没加入就没有
 
     @property
     def name(self): return self.p.s['hero']['name']
@@ -80,7 +80,7 @@ class Conn:
 
     def __init__(self, sid, hub):
         self.sid, self.hub, self.char, self.old, self.events = sid, hub, None, None, []
-        self.rows, self.keep = [], []            # 名字认准之前：这次连接给观战网站的滚屏、借用的角色原来的滚屏
+        self.rows, self.keep = [], []            # 名字认准之前：这次连接给大家共用网页的滚屏、借用的角色原来的滚屏
         self.dec, self.tail, self.head, self.skip, self.timer = codecs.getincrementaldecoder('gb18030')('replace'), '', '', False, None
 
     def login(self):
@@ -130,7 +130,7 @@ class Conn:
 
 
 class Hub:
-    def __init__(self): self.conns, self.chars, self.owner, self.n, self.gate = {}, collections.OrderedDict(), {}, 0, Gate(self, STAT)
+    def __init__(self): self.conns, self.chars, self.owner, self.n, self.gate = {}, collections.OrderedDict(), {}, 0, Push(self, STAT)
 
     def save(self):
         """整份交给下一个画面进程：只走内存里的管道，不落盘。"""
@@ -275,7 +275,7 @@ class Web:
     def page(self, d):
         """看护给的几句话。访问码换了，正开着的旧网页一律断开。"""
         global KIT
-        code, kit = d.get('code'), {k: d.get(k) for k in ('version', 'say')}; self.hub.gate.set(d.get('public'))
+        code, kit = d.get('code'), {k: d.get(k) for k in ('version', 'say')}; self.hub.gate.set(d.get('join'))
         if code != self.code:
             self.code, self.key = code, code and hmac.new(code.encode(), b'pmxkx-view', hashlib.sha256).hexdigest(); self.fails.clear()
             for c in self.hub.chars.values(): [w.bye(4003) for w in list(c.watch)]
@@ -340,6 +340,7 @@ class Web:
         self.guests.pop(w, None)
         if method not in ('GET', 'HEAD'): return await err('405 Method Not Allowed', '这里只能看，不能操作')
         if path == '/api/v1/characters': return await reply('200 OK', dumps({'characters': [c.brief() for c in self.hub.chars.values()], 'current': self.hub.current()}), Content_Type='application/json')
+        if path == '/api/v1/push': return await reply('200 OK', dumps({'state': self.hub.gate.state, 'at': (self.hub.gate.conf or {}).get('at')}), Content_Type='application/json')      # 看护来问送出去没有
         if path == '/api/v1/stream': return await self.stream(r, w, h, query, origin, err)
         f = self.files.get(path)
         if not f: return await err('404 Not Found', '没有这个页面')
