@@ -5,6 +5,7 @@
 别的一律丢掉；这句话也只决定发不发、发多勤，到不了游戏那边。没人看时只发名单。
 """
 import asyncio, base64, copy, hashlib, json, os, random, re, socket, ssl, struct, time
+import own
 from clean import Cleaner
 from role import Role, Viewer
 
