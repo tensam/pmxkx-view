@@ -289,3 +289,4 @@ def unpack(b):
         return check(json.loads(s.decode('utf8'))) if z.eof else None
     except (ValueError, RecursionError, zlib.error):
         return None
+HOLD = 1200

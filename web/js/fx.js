@@ -2,6 +2,7 @@
 import { clamp } from './ink.js';
 import { frame, count, tint } from './assets.js';
 import { colorsOf, BASE } from './effects.js';
+import { lib } from './vfx.js';
 
 const out = k => 1 - (1 - k) ** 3, mix = (a, b, k) => a + (b - a) * k, R = Math.round, rnd = i => { const x = Math.sin(i * 127.1 + 3.7) * 43758.5; return x - Math.floor(x); };
 const FEET = new Set(['array_seal', 'lotus', 'bell_ward', 'gale_vortex', 'ascend', 'sword_rain', 'stone_spike', 'tribulation']);   // 这些素材的原点在脚下，其余在中间
@@ -29,6 +30,8 @@ export class Fx {
     this.add(t, dur, (c, k) => { this.ring(c, a.x, a.y - 1, 34, .22, md, 2, 8, Math.floor(k * 30)); this.ring(c, a.x, a.y - mid(a), mix(56, 16, out(k)), 1, lt, 1, 6, Math.floor(k * 40)); }, true);
     if (!calm) this.burst(Math.round(e.sparks * .7), e.color, a.x, a.y - 4, t, { rx: 56, ry: 6, an: -1.57, spread: .4, v0: 25, v1: 90, g: -60, l0: .35, l1: .8, delay: dur * .7 });
   }
+  // 绝招换用特效库（vfx.js）；返回 false 就按老画法
+  lib(e, a, d, now, hitAt, calm, crowd) { return !calm && !!e.vfx && lib(this, e.vfx, e.color, a, d, now, hitAt, crowd); }
   // 打出去的第 i 发
   release(e, b, a, d, t, i, shots) {
     const dir = a.x < d.x ? 1 : -1, z = e.size, sp = shots > 1 ? (i / (shots - 1) - .5) * 2 * e.spread : 0, x0 = a.x + (a.ox || 0) + dir * 24, y0 = a.y - mid(a) - 4, x1 = d.x - dir * 8, y1 = d.y - mid(d) + sp * 26, [lt, md, dk] = colorsOf(e.color), last = e.last * (b.ult ? 1 : .8), fly = Math.max(.03, e.fly), total = fly + last, F = k => clamp(k * total / fly, 0, 1), O = k => clamp((k * total - fly) / last, 0, 1), seed = (t * 37 | 0) + i;

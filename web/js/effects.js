@@ -23,6 +23,8 @@
 //              ascend 光柱  phoenix 火凤  flying_sword 剑轮  frost_shard 冰晶  sword_rain 剑雨  taiji 太极
 //              talisman 燃符  tiger_claw 爪痕  star_array 星阵  stone_spike 石刺  tribulation 落雷
 //              soul_wisp 魂火  mirror_shatter 碎镜  crane 仙鹤
+//    vfx     绝招换用特效库里的一招（vfx.js 的 LIB：chains 金链 curse 缚咒 flame 烈焰 blast 爆炸 quake 震波
+//              thunder 落雷 rain 万剑 crescent 月牙剑气 bolt 指劲 palm 螺旋掌 glaive 暗影刃 gale 旋风）。只有绝招生效，写 null 用老画法
 //    also    再叠一个素材（同样写素材名）
 //    hit     打中时用的素材        hitSize 打中效果的大小倍数
 //    shots   一次打出几发          spread  几发之间散开多少（0 是一条线）
@@ -53,7 +55,7 @@ export const COLORS = {
 };
 
 export const BASE = {
-  color: 'amber', size: 1, shape: 'slash', sprite: 'ink_splash', also: null, hit: 'ink_splash', hitSize: .6,
+  color: 'amber', size: 1, vfx: null, shape: 'slash', sprite: 'ink_splash', also: null, hit: 'ink_splash', hitSize: .6,
   shots: 1, spread: .3, near: true, pose: 'weapon', charge: 0, aura: 'ascend', fly: .04, last: .32,
   sparks: 7, shake: .15, dim: 0, mark: null, markLast: 1.6, title: null,
 };
@@ -83,37 +85,40 @@ export const KINDS = {
 // 绝招的底子：不管哪一类，都蓄势、压暗、变大、火花更多
 export const ULT = { charge: .6, dim: .6, size: 1.7, hitSize: 1.3, sparks: 30, shake: .7, last: .55 };
 
+// 没登记专门样子的绝招，按类别用特效库里哪一招
+export const ULTKIND = { finger: 'bolt', palm: 'palm', fist: 'quake', inner: 'palm', claw: 'glaive', hook: 'glaive', sword: 'crescent', blade: 'crescent', spear: 'bolt', staff: 'quake', hammer: 'quake', axe: 'quake' };
+
 // 专门的动效。gateway/arts.py 里每一招写了用哪个
 export const STYLES = {
-  lockfinger: { color: 'gold', shape: 'beam', near: false, pose: 'cast', fly: .1, last: .6, charge: .7, aura: 'taiji', hit: 'array_seal', hitSize: 1.4, sparks: 34, shake: .8, mark: 'lock', markLast: 2.4 },
-  swordqi:    { color: 'azure', shape: 'fly', sprite: 'sword_qi', near: false, pose: 'cast', fly: .13, shots: 3, spread: .35, aura: 'flying_sword', hit: 'ink_splash' },
-  firepalm:   { color: 'fire', shape: 'palm', sprite: 'qi_palm', also: 'phoenix', pose: 'cast', hit: 'phoenix', mark: 'burn', aura: 'talisman' },
-  palm:       { color: 'amber', shape: 'palm', sprite: 'qi_palm', pose: 'cast', shots: 3, spread: .5, aura: 'array_seal', hit: 'qi_palm' },
-  grapple:    { color: 'violet', shape: 'slash', sprite: 'tiger_claw', pose: 'cast', mark: 'bind', markLast: 2, hit: 'dragon_coil' },
-  dual:       { color: 'azure', shape: 'self', sprite: 'taiji', near: false, pose: 'cast', charge: .5, last: .6, aura: 'taiji', shake: .2 },
-  lotus:      { color: 'fire', shape: 'self', sprite: 'lotus', also: 'phoenix', near: false, pose: 'cast', last: 1, aura: 'array_seal', shake: .3 },
-  bloodblade: { color: 'blood', shape: 'slash', sprite: 'moon_arc', also: 'tiger_claw', size: 1.9, charge: .5, aura: 'soul_wisp', hit: 'ink_splash', mark: 'blood' },
-  bloodmist:  { color: 'blood', shape: 'wave', near: false, pose: 'cast', fly: .3, hit: 'soul_wisp', hitSize: 1, mark: 'blood', markLast: 1 },
-  music:      { color: 'jade', shape: 'wave', near: false, pose: 'cast', fly: .35, shots: 1, aura: 'crane', hit: 'soul_wisp', mark: 'bind', markLast: 1.6, shake: .2 },
-  dash:       { color: 'azure', shape: 'rush', sprite: 'gale_vortex', also: 'crane', pose: 'dash', fly: .1, charge: .45, aura: 'gale_vortex', hit: 'gale_vortex', shake: .4 },
+  lockfinger: { vfx: 'chains', color: 'gold', shape: 'beam', near: false, pose: 'cast', fly: .1, last: .6, charge: .7, aura: 'taiji', hit: 'array_seal', hitSize: 1.4, sparks: 34, shake: .8, mark: 'lock', markLast: 2.4 },
+  swordqi:    { vfx: 'crescent', color: 'azure', shape: 'fly', sprite: 'sword_qi', near: false, pose: 'cast', fly: .13, shots: 3, spread: .35, aura: 'flying_sword', hit: 'ink_splash' },
+  firepalm:   { vfx: 'flame', color: 'fire', shape: 'palm', sprite: 'qi_palm', also: 'phoenix', pose: 'cast', hit: 'phoenix', mark: 'burn', aura: 'talisman' },
+  palm:       { vfx: 'palm', color: 'amber', shape: 'palm', sprite: 'qi_palm', pose: 'cast', shots: 3, spread: .5, aura: 'array_seal', hit: 'qi_palm' },
+  grapple:    { vfx: 'curse', color: 'violet', shape: 'slash', sprite: 'tiger_claw', pose: 'cast', mark: 'bind', markLast: 2, hit: 'dragon_coil' },
+  dual:       { vfx: null, color: 'azure', shape: 'self', sprite: 'taiji', near: false, pose: 'cast', charge: .5, last: .6, aura: 'taiji', shake: .2 },
+  lotus:      { vfx: 'blast', color: 'fire', shape: 'self', sprite: 'lotus', also: 'phoenix', near: false, pose: 'cast', last: 1, aura: 'array_seal', shake: .3 },
+  bloodblade: { vfx: 'crescent', color: 'blood', shape: 'slash', sprite: 'moon_arc', also: 'tiger_claw', size: 1.9, charge: .5, aura: 'soul_wisp', hit: 'ink_splash', mark: 'blood' },
+  bloodmist:  { vfx: 'curse', color: 'blood', shape: 'wave', near: false, pose: 'cast', fly: .3, hit: 'soul_wisp', hitSize: 1, mark: 'blood', markLast: 1 },
+  music:      { vfx: null, color: 'jade', shape: 'wave', near: false, pose: 'cast', fly: .35, shots: 1, aura: 'crane', hit: 'soul_wisp', mark: 'bind', markLast: 1.6, shake: .2 },
+  dash:       { vfx: 'gale', color: 'azure', shape: 'rush', sprite: 'gale_vortex', also: 'crane', pose: 'dash', fly: .1, charge: .45, aura: 'gale_vortex', hit: 'gale_vortex', shake: .4 },
   // 下面这些多半是敌人在用
-  threefinger:{ color: 'amber', shape: 'beam', near: false, pose: 'cast', fly: .09, size: 1.2, charge: .5, aura: 'ascend', hit: 'pill_light', hitSize: 1.2, shake: .5 },
-  yinyang:    { color: 'violet', shape: 'palm', sprite: 'taiji', also: 'frost_shard', pose: 'cast', aura: 'taiji', hit: 'taiji' },
-  frog:       { color: 'poison', shape: 'wave', near: false, pose: 'cast', fly: .2, size: 1.5, aura: 'stone_spike', hit: 'stone_spike', shake: .9 },
-  clawstorm:  { color: 'poison', shape: 'slash', sprite: 'tiger_claw', also: 'soul_wisp', shots: 2, spread: .5, pose: 'dash', aura: 'soul_wisp', hit: 'tiger_claw' },
-  breeze:     { color: 'jade', shape: 'fly', sprite: 'gale_vortex', near: false, pose: 'cast', fly: .16, shots: 3, spread: .5, size: 1, aura: 'lotus', hit: 'array_seal' },
-  shadow:     { color: 'violet', shape: 'rush', sprite: 'gale_vortex', also: 'mirror_shatter', pose: 'dash', charge: .45, aura: 'mirror_shatter', hit: 'ink_splash', shake: .5 },
-  reflect:    { color: 'azure', shape: 'palm', sprite: 'mirror_shatter', also: 'star_array', near: false, pose: 'cast', aura: 'star_array', hit: 'mirror_shatter' },
-  roar:       { color: 'gold', shape: 'wave', near: false, pose: 'cast', fly: .28, size: 2, aura: 'bell_ward', hit: 'gale_vortex', shake: 1 },
-  thunder:    { color: 'azure', shape: 'slash', sprite: 'moon_arc', also: 'tribulation', shots: 2, spread: .6, charge: .45, fly: .05, aura: 'flying_sword', hit: 'tribulation', shake: .8 },
-  swordstorm: { color: 'steel', shape: 'fly', sprite: 'sword_qi', also: 'sword_rain', near: false, pose: 'weapon', fly: .12, shots: 5, spread: .7, size: 1.4, aura: 'flying_sword', hit: 'ink_splash' },
-  sorrow:     { color: 'violet', shape: 'slash', sprite: 'moon_arc', also: 'soul_wisp', shots: 3, spread: .5, aura: 'lotus', hit: 'soul_wisp', mark: 'bind' },
-  rings:      { color: 'gold', shape: 'wave', near: false, pose: 'weapon', fly: .26, size: 1.6, aura: 'taiji', hit: 'array_seal', mark: 'bind', markLast: 1.8 },
-  bladestorm: { color: 'steel', shape: 'slash', sprite: 'moon_arc', also: 'gale_vortex', shots: 5, spread: .8, size: 1.6, charge: .45, aura: 'gale_vortex', hit: 'ink_splash', mark: 'blood', markLast: 1, shake: .8 },
-  arrows:     { color: 'jade', shape: 'fly', sprite: 'sword_qi', near: false, pose: 'cast', fly: .16, shots: 7, spread: .5, size: .8, aura: 'star_array', hit: 'ink_splash' },
-  arrow:      { color: 'jade', shape: 'fly', sprite: 'sword_qi', near: false, pose: 'cast', fly: .15, size: .6, sparks: 5 },
-  step:       { color: 'azure', shape: 'self', sprite: 'gale_vortex', also: 'crane', near: false, pose: 'dash', charge: .3, last: .5, aura: 'gale_vortex', shake: .1, dim: .35 },
-  flystaff:   { color: 'jade', shape: 'spin', near: false, pose: 'cast', fly: .24, charge: .5, aura: 'dragon_coil', hit: 'ink_splash', hitSize: .9 },
+  threefinger:{ vfx: 'bolt', color: 'amber', shape: 'beam', near: false, pose: 'cast', fly: .09, size: 1.2, charge: .5, aura: 'ascend', hit: 'pill_light', hitSize: 1.2, shake: .5 },
+  yinyang:    { vfx: 'palm', color: 'violet', shape: 'palm', sprite: 'taiji', also: 'frost_shard', pose: 'cast', aura: 'taiji', hit: 'taiji' },
+  frog:       { vfx: 'quake', color: 'poison', shape: 'wave', near: false, pose: 'cast', fly: .2, size: 1.5, aura: 'stone_spike', hit: 'stone_spike', shake: .9 },
+  clawstorm:  { vfx: 'glaive', color: 'poison', shape: 'slash', sprite: 'tiger_claw', also: 'soul_wisp', shots: 2, spread: .5, pose: 'dash', aura: 'soul_wisp', hit: 'tiger_claw' },
+  breeze:     { vfx: 'gale', color: 'jade', shape: 'fly', sprite: 'gale_vortex', near: false, pose: 'cast', fly: .16, shots: 3, spread: .5, size: 1, aura: 'lotus', hit: 'array_seal' },
+  shadow:     { vfx: 'glaive', color: 'violet', shape: 'rush', sprite: 'gale_vortex', also: 'mirror_shatter', pose: 'dash', charge: .45, aura: 'mirror_shatter', hit: 'ink_splash', shake: .5 },
+  reflect:    { vfx: null, color: 'azure', shape: 'palm', sprite: 'mirror_shatter', also: 'star_array', near: false, pose: 'cast', aura: 'star_array', hit: 'mirror_shatter' },
+  roar:       { vfx: 'quake', color: 'gold', shape: 'wave', near: false, pose: 'cast', fly: .28, size: 2, aura: 'bell_ward', hit: 'gale_vortex', shake: 1 },
+  thunder:    { vfx: 'thunder', color: 'azure', shape: 'slash', sprite: 'moon_arc', also: 'tribulation', shots: 2, spread: .6, charge: .45, fly: .05, aura: 'flying_sword', hit: 'tribulation', shake: .8 },
+  swordstorm: { vfx: 'rain', color: 'steel', shape: 'fly', sprite: 'sword_qi', also: 'sword_rain', near: false, pose: 'weapon', fly: .12, shots: 5, spread: .7, size: 1.4, aura: 'flying_sword', hit: 'ink_splash' },
+  sorrow:     { vfx: 'curse', color: 'violet', shape: 'slash', sprite: 'moon_arc', also: 'soul_wisp', shots: 3, spread: .5, aura: 'lotus', hit: 'soul_wisp', mark: 'bind' },
+  rings:      { vfx: 'chains', color: 'gold', shape: 'wave', near: false, pose: 'weapon', fly: .26, size: 1.6, aura: 'taiji', hit: 'array_seal', mark: 'bind', markLast: 1.8 },
+  bladestorm: { vfx: 'gale', color: 'steel', shape: 'slash', sprite: 'moon_arc', also: 'gale_vortex', shots: 5, spread: .8, size: 1.6, charge: .45, aura: 'gale_vortex', hit: 'ink_splash', mark: 'blood', markLast: 1, shake: .8 },
+  arrows:     { vfx: null, color: 'jade', shape: 'fly', sprite: 'sword_qi', near: false, pose: 'cast', fly: .16, shots: 7, spread: .5, size: .8, aura: 'star_array', hit: 'ink_splash' },
+  arrow:      { vfx: null, color: 'jade', shape: 'fly', sprite: 'sword_qi', near: false, pose: 'cast', fly: .15, size: .6, sparks: 5 },
+  step:       { vfx: null, color: 'azure', shape: 'self', sprite: 'gale_vortex', also: 'crane', near: false, pose: 'dash', charge: .3, last: .5, aura: 'gale_vortex', shake: .1, dim: .35 },
+  flystaff:   { vfx: null, color: 'jade', shape: 'spin', near: false, pose: 'cast', fly: .24, charge: .5, aura: 'dragon_coil', hit: 'ink_splash', hitSize: .9 },
 };
 
 // 单独某一招。左边写编号（gateway/arts.py）或招名
@@ -217,8 +222,8 @@ const words = (m, own) => m.name || (own && own.name) || (m.ult && !m.follow ? h
 export function effectOf(m) {
   if (m.beast) { const e = { ...BASE, ...(m.ult ? ULT : {}), ...BEAST, ...m.beast, title: words(m) }; if (m.ult) e.size = 1.5; return e; }
   const kind = has(KINDS, m.kind) || KINDS.melee, own = has(ARTS, m.art) || has(ARTS, m.name);
-  const e = { ...BASE, ...kind, ...(m.ult ? ULT : {}), ...(has(STYLES, m.style) || {}), ...(own || {}) };
-  if (!m.ult) { e.charge = 0; e.dim = 0; }
+  const e = { ...BASE, ...kind, ...(m.ult ? { ...ULT, vfx: has(ULTKIND, m.kind) } : {}), ...(has(STYLES, m.style) || {}), ...(own || {}) };
+  if (!m.ult) { e.charge = 0; e.dim = 0; e.vfx = null; }
   e.title ||= words(m, own); return e;
 }
 // 敌人的大字一律红底白字，不跟招式颜色走，一眼就和我方的黑底分开

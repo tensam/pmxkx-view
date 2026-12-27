@@ -116,7 +116,7 @@ export class Stage {
   calmDown() { this.tracks.clear(); this.by = {}; this.shouts.clear(); this.sideAt = this.sideFrom = -99; this.grouped = false; }
   fights(a) { return a === this.foe || a.team && this.t - (a.fought ?? -99) < FRESH || this.t - (a.at ?? -99) < FRESH; }
   inner(a, phase, name) {
-    const e = INNER[phase]; if (!a || !e) return; const t = this.t; if (phase === 'up' || phase === 'shield' || phase === 'heal') this.sing('inner', a); this.fx.inner(e, a, t, this.calm); if (e.glow) a.rim = { col: colorsOf(e.color)[1], to: t + e.glow }; else if (phase === 'end') a.rim = null;
+    const e = INNER[phase]; if (!a || !e) return; const t = this.t; if (phase === 'up' || phase === 'shield' || phase === 'heal') this.sing('inner', a); this.fx.inner(e, a, t, this.calm); if (phase === 'up') this.fx.lib({ vfx: 'aura' }, a, a, t, t + .3, this.calm, this.grouped); if (e.glow) a.rim = { col: colorsOf(e.color)[1], to: t + e.glow }; else if (phase === 'end') a.rim = null;
     if (name && phase !== 'breath') this.fx.word(name, a.x, a.y - 96, t, colorsOf(e.color)[0], { tag: 'inner' + a.key, dur: 1.4 });
   }
 
@@ -255,9 +255,9 @@ export class Stage {
     }
     if (!b) return; const { p, a, d } = b, e = p.e, s = t - b.t0, n = p.shots * (b.twice ? 2 : 1);
     if (!b.quiet && !b.swung && s >= p.strike - .08) { b.swung = 1; if (a.base !== 'faint') a.act = { name: 'strike', at: t, dur: Math.max(.3, Math.min(.6, p.hit - p.strike + .34)), pose: e.pose, i: b.i }; this.sing('swing', a, this.noise(b)); if (a.dress && a.dress.needle && d !== a) this.fx.stitch(a, d, t, b.ult, this.calm); if (b.ult && !b.follow && e.shake && !this.calm) this.jolt(e.shake * .35); }
-    while (!b.quiet && (b.shot || 0) < n && s >= p.strike + p.gap * (b.shot || 0) * (b.twice ? .5 : 1)) { if (b.shot) this.sing('shot', a, this.noise(b)); if (a.dress && a.dress.needle && !b.ult) b.shot = (b.shot || 0) + 1; else this.fx.release(e, b, a, d, t, b.shot++, n); }
+    while (!b.quiet && (b.shot || 0) < n && s >= p.strike + p.gap * (b.shot || 0) * (b.twice ? .5 : 1)) { if (b.shot) this.sing('shot', a, this.noise(b)); if (a.dress && a.dress.needle && !b.ult) b.shot = (b.shot || 0) + 1; else if (b.lib) b.shot++; else this.fx.release(e, b, a, d, t, b.shot++, n); }
     if (!b.landed && s >= p.hit) {
-      b.landed = 1; if (!b.quiet && e.shape !== 'self' && !b.hits.some(h => h.res === 'dodge' || h.res === 'parry')) this.fx.impact(e, b, a, d, t, this.calm);
+      b.landed = 1; if (!b.quiet && e.shape !== 'self' && !b.hits.some(h => h.res === 'dodge' || h.res === 'parry')) this.fx.impact(b.lib ? { ...e, hit: null } : e, b, a, d, t, this.calm);
       if (!b.hits.length && !b.quiet && e.shape !== 'self') { this.react(d, 'hit', .3, true); this.sing('hit', d, this.noise(b, { soft: true })); } b.hits.forEach((h, i) => this.suffer(b, h, i * .06)); if (e.mark && !b.quiet && !b.hits.some(h => h.res === 'dodge')) this.fx.mark(e.mark, e.color, d, t, e.markLast, this.calm);
       if (b.ult) { if (e.style === 'dual' || b.style === 'dual') this.dual[b.side ? a.key : b.by] = true; if (!this.calm && !b.follow && this.grouped) this.jolt(e.shake * .4); else if (!this.calm && !b.follow) { this.jolt(e.shake); this.hold = .07; this.flash = this.real; } }
     }
@@ -268,7 +268,7 @@ export class Stage {
     if (e.near && b.d !== a) { const used = new Set(this.all().map(T => T.beat).filter(q => q && q !== b && q.lane != null && q.d !== q.a && q.a.x < q.d.x === a.x < b.d.x).map(q => q.lane)); b.lane = 0; while (used.has(b.lane)) b.lane++; }
     if (b.other) a.at = t; const tag = b.other || b.side ? a.key : b.by, dk = b.side ? a.key : b.by;
     if (this.dual[dk] && !b.other && b.style !== 'dual') { this.dual[dk] = false; b.twice = true; }
-    const many = this.grouped || b.side; if (many) this.shout(b, a); if (b.ult && !b.follow) { if (!many) this.yell(a, b.name || e.title); if (many) this.banner = null; else if (e.title) this.banner = { s: e.title, who: b.actor || a.name || '', col: colorsOf(e.color), at: this.real, dur: Math.max(.95, b.p.hit + .2), foe: !me, auto: b.auto }; else this.banner = null; if (!many) this.dim = { at: t, to: t + b.p.hit + .25, k: e.dim }; if (a.base !== 'faint') a.act = { name: 'charge', at: t, dur: b.p.strike, pose: e.pose }; this.fx.charge(e, a, t, b.p.charge, this.calm); this.sing('charge', a, this.noise(b)); }
+    const many = this.grouped || b.side; if (many) this.shout(b, a); if (b.ult && !b.follow) { if (!many) this.yell(a, b.name || e.title); if (many) this.banner = null; else if (e.title) this.banner = { s: e.title, who: b.actor || a.name || '', col: colorsOf(e.color), at: this.real, dur: Math.max(.95, b.p.hit + .2), foe: !me, auto: b.auto }; else this.banner = null; if (!many) this.dim = { at: t, to: t + b.p.hit + .25, k: e.dim }; if (a.base !== 'faint') a.act = { name: 'charge', at: t, dur: b.p.strike, pose: e.pose }; this.fx.charge(e, a, t, b.p.charge, this.calm); b.lib = this.fx.lib(e, a, b.d, t, t + b.p.hit, this.calm, this.grouped); this.sing('charge', a, this.noise(b)); }
     else if (many) return;
     else if (b.auto && b.name) { const k = 'auto' + tag + b.name; if (t - (this.named[k] ?? -9) > AUTO.every) { this.named[k] = t; this.fx.word(b.name, a.x, a.y - over(a, 116), t, me ? colorsOf(e.color)[1] : '#ff9583', { tag: 'auto' + tag, dur: AUTO.last, big: AUTO.big, auto: true }); } }
     else { const s = b.name || (b.ult ? e.title : null); if (s && (b.ult || t - (this.named[tag] ?? -9) > .5)) { this.named[tag] = t; this.fx.word(s + (b.n > 2 ? ` ×${b.n}` : ''), a.x, a.y - over(a, 100), t, !me ? b.ult ? '#ff9583' : '#ffc9b8' : b.ult ? colorsOf(e.color)[1] : '#ffeeb4', { tag: 'name' + tag, dur: b.ult ? .8 : 1, big: b.ult ? 1.6 : 1 }); } }
