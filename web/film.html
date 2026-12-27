@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="preload" href="assets/font/fusion-pixel.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="js/film.js">
+<link rel="modulepreload" href="js/tablet.js">
 <link rel="modulepreload" href="js/reel.js">
 <link rel="modulepreload" href="js/queue.js">
 <link rel="modulepreload" href="js/mine.js">
@@ -30,7 +31,7 @@
 <link rel="icon" href="icon.svg">
 </head>
 <body>
-<canvas id="stage" data-star="1" role="img" aria-label="比武画面"></canvas>
+<canvas id="stage" data-star="1" data-count="/api/v1/watching" role="img" aria-label="比武画面"></canvas>
 <div id="hud" hidden></div>
 <p id="net" role="status" hidden></p>
 <script type="module" src="js/film.js"></script>

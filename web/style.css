@@ -353,3 +353,24 @@ body{--sh:calc(var(--sat) + 32px);--dk:0px;--foot:max(8px,env(safe-area-inset-bo
   .film #films,.film #films.shut{position:relative;display:flex;width:100%;flex:1;min-height:0;margin:0;padding-bottom:var(--b)}#films .fold{display:none}
   .hunt{display:flex;gap:6px;padding:8px 0 4px}.hunt .seg{flex:none;gap:6px;margin:0}.hunt .seg .act{padding:0 9px}.hunt input{flex:1;min-width:0;padding:0 8px}      /* 并成一行，多露一场 */
 }
+/* ---- 平板：底下的按钮收起来，观看人数常驻最上面（js/tablet.js 给 html 挂 tab / unfold） ---- */
+#fold,#viewers{display:none}
+html.tab{--t:calc(max(16px,var(--sat)) + 24px)}
+html.tab body.dueling{--t:calc(max(16px,var(--sat)) + 92px)}
+html.tab #viewers{display:block;position:fixed;left:50%;top:calc(var(--tip) + var(--sat) + 4px);transform:translateX(-50%);z-index:31;margin:0;padding:0 14px;height:28px;background:var(--night);box-shadow:var(--win);color:#ffd23c;font:400 18px/28px var(--px);white-space:nowrap;pointer-events:none}
+html.tab #fold{display:block;right:var(--r);bottom:var(--b);min-width:112px;min-height:48px;border:0;background:var(--dusk);box-shadow:var(--key);font:400 20px var(--px)}
+html.tab #hud:has(#tabs .new,#mark .new) #fold::after{content:"";position:absolute;right:-5px;top:-5px;width:14px;height:14px;background:#ff3b30;box-shadow:0 0 0 var(--u) var(--edge)}
+html.tab:not(.unfold) #tabs,html.tab:not(.unfold) #mark,html.tab:not(.unfold) #ctl>div{display:none}
+html.tab #mark #eyes{display:none}
+html.tab #tabs{left:var(--r);bottom:calc(var(--b) + 60px);flex-wrap:wrap;justify-content:flex-end;gap:10px 8px}
+html.tab #mark{bottom:calc(var(--b) + 60px)}
+html.tab #ctl{bottom:calc(var(--b) + 60px)}
+html.tab.unfold #ctl{bottom:calc(var(--b) + 144px)}
+html.tab.unfold #tabs,html.tab.unfold #mark{padding:8px;background:var(--night);box-shadow:var(--win);z-index:2}
+html.tab.unfold #mark{pointer-events:auto}
+html.tab.unfold #feed{visibility:hidden}
+html.tab .chatting #scroll,html.tab body.chatting #scroll{top:calc(var(--top) + 40px);height:calc(var(--see) - 48px)}
+@media (orientation:portrait){
+html.tab body.chatting #scroll{top:calc(var(--top) + var(--see) - var(--ch) + 2px);height:calc(var(--ch) - 2px)}
+html.tab.unfold #ctl{bottom:calc(var(--b) + 180px)}
+}

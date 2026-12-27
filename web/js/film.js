@@ -1,5 +1,7 @@
 // 比武录像：清单和播放。内网是 film.html，观战版是 /?duel。每一场的网址带着编号，可以直接发给别人。
 import { $, el } from './dom.js';
+import { tablet } from './tablet.js';
+import { FRIEND } from './kit.js';
 import { Stage } from './stage.js';
 import { Mine } from './mine.js';
 import { Sound } from './sound.js';
@@ -25,6 +27,9 @@ let tab = 'pick'; const tabs = [['pick', '精彩'], ['all', '全部'], ...own ? 
 const turn = k => { if (k !== 'mine' && k !== 'all') find.value = ''; tab = k; fill(); }, view = () => tab === 'pick' && find.value.trim() ? 'all' : tab;
 box.querySelector('.hunt').prepend(el('div', { class: 'seg', role: 'group', 'aria-label': '列哪些' }, ...tabs)); older.after(rest);
 document.body.classList.add('film'); $('#hud').replaceChildren(el('section', { id: 'versus', 'aria-label': '交手双方' }, A.box, mid, B.box), word, bill, said, el('section', { id: 'deck', 'aria-label': '播放' }, about, el('div', { class: 'tape' }, seekBar, time), el('div', { class: 'knobs' }, prev, play, next, el('div', { class: 'seg', role: 'group', 'aria-label': '快慢' }, ...speeds), chain, sound.btn, share, star, more)), box);
+
+const watching = tablet(null, !(own && FRIEND)), count = async () => { if (document.hidden || !document.documentElement.classList.contains('tab')) return; try { const r = await fetch(cv.dataset.count || '/roles', { cache: 'no-store' }), n = r.ok ? (await r.json()).watching : null; watching(n); } catch { watching(null); } };
+if (!(own && FRIEND)) { count(); setInterval(count, 30000); document.addEventListener('visibilitychange', count); }
 let hush; function tell(t) { const n = $('#net'); clearTimeout(hush); n.textContent = t; n.hidden = !t; hush = setTimeout(() => { n.hidden = true; }, 4000); }
 
 // ---- 放 ----

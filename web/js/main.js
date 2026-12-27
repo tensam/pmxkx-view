@@ -7,6 +7,7 @@ import { Panels } from './panels.js';
 import { Drawer, around } from './drawer.js';
 import { Sound } from './sound.js';
 import { FRIEND } from './kit.js';
+import { tablet } from './tablet.js';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const app = { s: null, char: null, team: null, trail: [], ws: null, tries: 0, wantRaw: false };
 const stage = new Stage($('#stage'), calm); app.stage = stage;
@@ -51,6 +52,9 @@ function kitNote(k) { let n = $('#kit'); if (!n) document.body.append(n = el('p'
 let toastT; function toast(t, ok, secs = ok && 3) { const n = $('#net'); clearTimeout(toastT); n.textContent = t || ''; n.hidden = !t; n.classList.toggle('ok', !!ok); if (secs) toastT = setTimeout(() => { n.hidden = true; }, secs * 1000); }
 const sound = new Sound(t => toast(t, true, 5)); stage.hear = (...x) => sound.hear(...x); stage.cry = (...x) => sound.cry(...x); $('#tabs').prepend(sound.btn);
 const drawer = app.drawer = new Drawer('#tabs');
+const watching = tablet('#tabs', !FRIEND);
+// 网页上有几个人在看：内网页面自己不知道，问网关
+if (!FRIEND) { const count = () => { if (!document.hidden && document.documentElement.classList.contains('tab')) api('/watching').then(d => watching(d.watching), () => watching(null)); }; setTimeout(count); setInterval(count, 30000); document.addEventListener('visibilitychange', count); }
 app.toast = toast; app.busy = () => drawer.up || !!(panels && panels.open) || !$('#chars').hidden; app.redraw = () => { dirty = true; };
 let retry; function link() {
   clearTimeout(retry); if (app.ws) { app.ws.onclose = null; app.ws.close(); }
