@@ -1609,7 +1609,7 @@ class Parser:
                 return
     WHO = '[^，。！？；：:「」“”【】（）()\\s]{1,12}?'
     YELL = re.compile(f'^({WHO})对[着著]?({WHO})(啐了一口|猛吼一声|大吼一声|大喝一声|吼道|喝道|一声奸笑)[，,]?[：:]\\s*(.+)$')
-    RETORT = re.compile(f'^({WHO})(?:恨恨地|气急败坏的|冷冷地|深吸口气，)?(?:(?:瞪大眼，)?(对你|对着你)(?:大声)?)?(?:说道|叫道|喊道|嚷道|喝道|冷笑道)[：:，,]\\s*(.+)$')
+    RETORT = re.compile(f'^({WHO})(?:恨恨地|气急败坏的|有气无力地|冷冷地|深吸口气，)?(?:(?:瞪大眼，)?(对你|对着你)(?:大声)?|对({WHO}))?(?:说道|叫道|喊道|嚷道|喝道|冷笑道)[：:，,]\\s*(.+)$')
     GLARE = re.compile(f'^({WHO})(?:额头青筋跳动，(冷哼)了一声.*向着你就冲了过去|一眼瞥见你，「(哼)」的一声冲了过来)')
     THREAT = re.compile('受死|认命|找死|命也拿来|命来|拿命|不耐烦|撒野|拼了|鱼死|走着瞧|教训|去死|点子硬|还不乖乖|纳命|送你上|祭日|死期|取你性命|留下.{0,4}钱财|大胆狂徒')
 
@@ -1629,8 +1629,8 @@ class Parser:
                 self.taunt(m[1], m[2], said, kind)
             return
         m = self.RETORT.match(t)
-        if m and m[1] != '你' and self.THREAT.search(m[3]):
-            self.taunt(m[1], '你' if m[2] else '', m[3], 'retort')
+        if m and m[1] != '你' and self.THREAT.search(m[4]):
+            self.taunt(m[1], '你' if m[2] else m[3] or '', m[4], 'retort')
 
     def taunt(self, actor, target, text, kind):
         text = re.sub('！[，,]', '！', text.strip().strip('「」“”"')).strip('「」“” ')[:60]
