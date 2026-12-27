@@ -121,6 +121,9 @@ def merge(s, t, d):
 def whom(s, d):
     return next((i for i, p in enumerate(s.get('people') or []) if (p.get('id') == d['id'] if d.get('id') else p.get('name') == d.get('name'))), None)
 TITLES = {a['id']: a['name'] for a in arts.ARTS if a['ult'] and a['name']}
+_CUSS = '(?:直娘贼|臭贼|臭书呆子|小书呆子|小王八蛋|死秃驴|老秃驴|小贱人|老匹夫|死牛鼻子|老贼尼|小贼尼|小贼秃|小妖女|小娘皮|贼婆娘|老杂毛|老童生|死老太婆)'
+_ME = '(?:大和尚我|你爷爷我|老道我|老佛爷我|老夫子我|老娘|老子|本仙姑|大爷我|本相公|贫尼)'
+TAUNTS = {'curse': re.compile(f'大胆狂徒，竟敢在这撒野！！|{_CUSS}！(?:怪你生不逢时，{_ME}今天看你极不顺眼，认命吧！！|明年的今天就是你的祭日，让{_ME}送你上路吧！！|你死期已到，今天就让{_ME}送你上西天吧！|你记好{_ME}的名字，死后到阴司去告我一状吧！！|别看你平时耀武扬威，今天{_ME}就要取你性命！！)'), 'rob': re.compile(f'[{GLYPH}]{{1,10}}在此！留下你们的钱财来！'), 'hit': re.compile('看招！'), 'glare': re.compile('哼！'), 'retort': re.compile(f'你活得不耐烦了，竟敢到铁掌帮来撒野！！！|{_ME}还会回来的，走着瞧．．．|左右是个死，{_ME}跟你拼了！|听说你要找我麻烦，今天就让我教训教训你！|大胆狂徒，受死吧！|小子，你东西丢了,命也拿来吧！！！|师兄，点子硬的很，我来帮你！！！|想要救木婉清？你去死吧！|想跑，认命吧！！！|想跑，还不乖乖就范！！！|杀人不过头点地，你一再苦苦向逼，大爷今天就和你拼个鱼死亡破。')}
 
 class Cleaner:
 
@@ -413,6 +416,11 @@ class Cleaner:
                 out.append((t, {'on': self.side(d.get('on'))}))
             else:
                 out.append((t, {'by': self.side(d.get('by')), 'art': one(d.get('art'), ART_IDS)}))
+        elif t == 'taunt':
+            k, x = (d.get('kind'), d.get('text'))
+            if k in TAUNTS and isinstance(x, str) and TAUNTS[k].fullmatch(x):
+                who = lambda n: n if n in ('me', '') else 'me' if n == self.name else self.foe(n)
+                out.append((t, {'actor': who(d.get('actor')), 'target': who(d.get('target')), 'text': x, 'kind': k}))
         elif t.startswith('side.'):
             out += self.aside(t, d)
         elif t in ('faint', 'death') and d.get('who') == 'me':

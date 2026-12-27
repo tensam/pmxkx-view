@@ -108,7 +108,7 @@ function barePose(d, a, t, act, u, loop) {
   if (act && t < act.at + act.dur && t >= act.at) switch (act.name) {
     case 'charge': return act.pose === 'dash' ? ['dash', 0] : ['cast', 0];
     case 'strike': { if (act.pose === 'dash') return ['dash', 0]; const l = act.pose === 'cast' ? PALM : B.hits[(act.i || 0) % B.hits.length]; return l[Math.min(2, Math.floor(clamp(u * 1.6, 0, 1) * 3))]; }
-    case 'parry': return B.block; case 'dodge': return u < .6 ? ['jump', 0] : still(); case 'hit': return ['hurt', 0]; case 'bound': return Math.floor(t * 7) % 2 ? ['hurt', 0] : B.block;
+    case 'taunt': return act.angry ? B.guard : u % .34 < .2 ? ['cast', 0] : still(); case 'parry': return B.block; case 'dodge': return u < .6 ? ['jump', 0] : still(); case 'hit': return ['hurt', 0]; case 'bound': return Math.floor(t * 7) % 2 ? ['hurt', 0] : B.block;
   }
   if (a.walk) return loop('walk', a.fast ? 1.7 : 1.15); return a.base === 'meditate' ? ['hurt', 0] : a.base === 'guard' ? B.guard : still();
 }
@@ -125,7 +125,7 @@ export function poseOf(a, t) {
   if (act && t < act.at + act.dur && t >= act.at) switch (act.name) {
     case 'charge': return act.pose === 'dash' ? ['dash', 0] : act.pose === 'weapon' ? ['combo1', Math.min(1, Math.floor(u * 3))] : ['cast', 0];
     case 'strike': { const l = SWING[act.pose] || SWING.weapon, [k, x, y] = l[(act.i || 0) % l.length]; return [k, Math.min(count(n, k) - 1, x + Math.floor(clamp(u * 1.25, 0, 1) * (y - x + .99)))]; }
-    case 'parry': return ['block', 0]; case 'dodge': return u < .6 ? ['jump', 0] : loop('idle'); case 'hit': return ['hurt', 0]; case 'bound': return [Math.floor(t * 7) % 2 ? 'hurt' : 'block', 0];
+    case 'taunt': return act.angry ? ['combo1', 0] : u % .34 < .2 ? ['cast', 0] : loop('idle'); case 'parry': return ['block', 0]; case 'dodge': return u < .6 ? ['jump', 0] : loop('idle'); case 'hit': return ['hurt', 0]; case 'bound': return [Math.floor(t * 7) % 2 ? 'hurt' : 'block', 0];
   }
   if (a.walk) return loop('walk', a.fast ? 1.7 : 1.15); if (a.base === 'meditate') return ['idle', 0];
   return a.base === 'guard' ? ['combo1', 0] : loop('idle');

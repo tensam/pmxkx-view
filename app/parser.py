@@ -563,6 +563,7 @@ class Parser:
             return
         self.others_arm(t)
         self.meet(t)
+        self.p_taunt(t)
         for f in (self.p_realm, self.p_vitals, self.p_card, self.p_inv, self.p_score, self.p_combat, self.p_posture, self.p_people, self.p_gear, self.p_mission, self.p_time):
             if f(t, s):
                 return
@@ -1606,6 +1607,37 @@ class Parser:
                 self.s['people'] = self.s['people'][:i] + self.s['people'][i + 1:]
                 self.emit('person.leave', {'name': name, 'id': p['id'], 'to': to, 'dead': quiet})
                 return
+    WHO = '[^，。！？；：:「」“”【】（）()\\s]{1,12}?'
+    YELL = re.compile(f'^({WHO})对[着著]?({WHO})(啐了一口|猛吼一声|大吼一声|大喝一声|吼道|喝道|一声奸笑)[，,]?[：:]\\s*(.+)$')
+    RETORT = re.compile(f'^({WHO})(?:恨恨地|气急败坏的|冷冷地|深吸口气，)?(?:(?:瞪大眼，)?(对你|对着你)(?:大声)?)?(?:说道|叫道|喊道|嚷道|喝道|冷笑道)[：:，,]\\s*(.+)$')
+    GLARE = re.compile(f'^({WHO})(?:额头青筋跳动，(冷哼)了一声.*向着你就冲了过去|一眼瞥见你，「(哼)」的一声冲了过来)')
+    THREAT = re.compile('受死|认命|找死|命也拿来|命来|拿命|不耐烦|撒野|拼了|鱼死|走着瞧|教训|去死|点子硬|还不乖乖|纳命|送你上|祭日|死期|取你性命|留下.{0,4}钱财|大胆狂徒')
+
+    def p_taunt(self, t):
+        if t.startswith('【'):
+            return
+        m = self.GLARE.match(t)
+        if m:
+            return self.taunt(m[1], '你', '哼！', 'glare')
+        m = self.YELL.match(t)
+        if m:
+            said = m[4].split('，只见')[0]
+            if m[3] == '大喝一声' and '看招' in said:
+                return self.taunt(m[1], m[2], '看招！', 'hit')
+            kind = 'rob' if '钱财' in said else 'curse'
+            if m[1] != '你' or m[2] != '你':
+                self.taunt(m[1], m[2], said, kind)
+            return
+        m = self.RETORT.match(t)
+        if m and m[1] != '你' and self.THREAT.search(m[3]):
+            self.taunt(m[1], '你' if m[2] else '', m[3], 'retort')
+
+    def taunt(self, actor, target, text, kind):
+        text = re.sub('！[，,]', '！', text.strip().strip('「」“”"')).strip('「」“” ')[:60]
+        if not text or re.search('[「」]', text):
+            return
+        who = lambda n: 'me' if n in ('你', self.s['hero'].get('name')) else n
+        self.emit('taunt', {'actor': who(actor), 'target': who(target) if target else '', 'text': text, 'kind': kind})
 
     def p_mission(self, t, _):
         m = re.match('^(?:> ?)*你今日已完成了\\s*(\\d+)\\s*/\\s*(\\d+)\\s*次(\\S+?)任务', t)

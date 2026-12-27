@@ -175,7 +175,7 @@ export const ARTS = {
   diexue: { name: '喋血疯魔', color: 'blood', mark: 'blood' }, bianzhi: { name: '鞭似杆棒', color: 'violet', shots: 1 }, tiaojian: { name: '半空挑剑', shots: 1, size: 1.6 }, lingxu: { name: '无形剑气', color: 'azure', mark: null },
   shenyuan: { name: '神元指风', color: 'steel', mark: null }, xiaosheng: { name: '箫声' }, yinhuo: { name: '银火', color: 'steel' }, feijian: { name: '飞剑长虹', shots: 1, size: 1.8 }, jianmang: { name: '满天剑芒', color: 'azure', shots: 9 },
   zixue: { name: '喷血催力' }, xudian: { name: '凌空虚点', color: 'azure', shots: 3 }, cizi: { name: '刺字诀', color: 'steel', shots: 1, size: 1.4 }, kuangjian: { name: '狂风快剑', color: 'steel', also: 'gale_vortex', shots: 7 },
-  kuangjian_next: { name: '狂风快剑', color: 'steel', size: 1, sparks: 12, shake: .3 }, liuding: { name: '六丁开山', color: 'azure', also: 'sword_qi' }, zhemei: { name: '天山折梅手', color: 'azure' },
+  kuangjian_next: { name: '狂风快剑', color: 'steel', size: 1, sparks: 12, shake: .3 }, liuding: { name: '六丁开山', color: 'azure', also: 'sword_qi' }, qinjiandao: { name: '琴剑齐到', color: 'jade', also: 'sword_qi', aura: 'flying_sword', mark: null }, zhemei: { name: '天山折梅手', color: 'azure' },
   cimu: { name: '直刺双目', color: 'violet', shots: 2 }, bashi_next: { name: '八式合一', size: 1, sparks: 12, shake: .3 }, sanlian_next: { name: '三连刺', color: 'violet', size: 1, sparks: 12 }, wuyue_next: { size: 1, sparks: 12 },
   yunwu: { name: '云雾十三式', color: 'steel', size: 1, sparks: 12 }, hubo_next: { name: '双手互博', size: 1, sparks: 12 }, shenghuo_next: { name: '熊熊圣火', size: 1, sparks: 12, shake: .3 }, huoqiang_up: { name: '火墙', color: 'poison', size: 1, sparks: 12 },
 };

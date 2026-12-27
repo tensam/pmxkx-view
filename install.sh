@@ -8,8 +8,8 @@
 # 这个脚本只负责下载、核对、解开，挑一个能用的 Python，其余在包里的 app/setup.py。任何 sh 都能跑，不要求有 bash 和 Python。
 # 全部写在函数里，最后一行才执行：脚本只下载到一半时什么都不会做。
 
-VERSION='202612270256-27bef260'
-SHA256='c444264a5fd254eb2ba102862db7ee0b0a3d54442c1bbde0dc5ecd70a7c6cfc2'
+VERSION='202612270411-0c2ddf87'
+SHA256='582e68a7243e0c0f17c4008ec1a7767499edd4ecaeb24e1588d4d8cacc1db864'
 
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
